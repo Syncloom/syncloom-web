@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { listShares, shareWith, removeShare, listLinks, createLink, removeLink, type FsNode, type Share, type LinkInfo } from '$lib/fs';
 	import { notify, fail } from '$lib/toast.svelte';
-	import { formatDate } from '$lib/format';
+	import { formatExpiry } from '$lib/format';
 	import Dialog from './Dialog.svelte';
 	import FileIcon from './FileIcon.svelte';
 	import Icon from './Icon.svelte';
@@ -110,7 +110,7 @@
 					<span class="grow">
 						<b>Link</b>
 						<span class="hint">
-							{l.has_password ? 'password · ' : ''}{l.expires_at ? `expires ${formatDate(l.expires_at)} · ` : ''}{l.max_downloads ? `${l.downloads}/${l.max_downloads} downloads` : `${l.downloads} downloads`}
+							{l.has_password ? 'password · ' : ''}{l.expires_at ? `${formatExpiry(l.expires_at)} · ` : ''}{l.max_downloads ? `${l.downloads}/${l.max_downloads} downloads` : `${l.downloads} downloads`}
 						</span>
 					</span>
 					<button class="btn ghost icon sm" aria-label="Delete link" onclick={async () => (await removeLink(l.id).catch(fail), load())}><Icon name="trash" size={15} /></button>

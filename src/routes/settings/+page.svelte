@@ -4,6 +4,7 @@
 	import { core } from '$lib/core';
 	import { session, refreshUser } from '$lib/session.svelte';
 	import { formatDateTime } from '$lib/format';
+	import { webVersion, versionMismatch } from '$lib/version';
 	import { confirmDialog, promptDialog } from '$lib/dialogs.svelte';
 	import { notify, fail } from '$lib/toast.svelte';
 	import Enroll from '$lib/components/Enroll.svelte';
@@ -152,6 +153,17 @@
 		</section>
 	{/if}
 
+	<section class="card sec" id="about">
+		<div class="hd"><div><h2>About</h2><p class="muted">The versions of this web app and of the server it talks to.</p></div></div>
+		<dl class="about">
+			<dt>Web app</dt><dd class="mono">{webVersion}</dd>
+			<dt>Server</dt><dd class="mono">{session.serverVersion || 'unknown (older than 0.2)'}</dd>
+		</dl>
+		{#if versionMismatch()}
+			<p class="muted">The versions differ. If the web app is the older one, reload the page; if that does not help, the web container still runs an old image and needs updating (<code>docker compose pull && docker compose up -d</code>).</p>
+		{/if}
+	</section>
+
 	<section class="card sec">
 		<div class="hd"><div><h2>Appearance</h2></div></div>
 		<div class="themes" role="radiogroup" aria-label="Theme">
@@ -241,6 +253,18 @@
 		display: grid;
 		gap: 12px;
 		max-width: 380px;
+	}
+	.about {
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		gap: 6px 18px;
+		margin: 0;
+	}
+	.about dt {
+		color: var(--muted);
+	}
+	.about dd {
+		margin: 0;
 	}
 	.themes {
 		display: flex;

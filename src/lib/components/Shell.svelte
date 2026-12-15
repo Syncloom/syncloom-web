@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { webVersion, versionMismatch } from '$lib/version';
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
@@ -76,6 +77,7 @@
 				</div>
 				{#if quota}<div class="bar"><i style="width:{pct}%" class:hot={pct > 90}></i></div>{/if}
 			</div>
+			<a class="ver" class:warn={versionMismatch()} href="/settings#about" title={versionMismatch() ? `Web app ${webVersion}, server ${session.serverVersion}: the versions differ` : `Web app ${webVersion}${session.serverVersion ? `, server ${session.serverVersion}` : ''}`}>Syncloom {webVersion}{versionMismatch() ? ' ⚠' : ''}</a>
 			<button class="who" onclick={(e) => (userMenu = { x: e.clientX, y: e.clientY - 150 })} aria-haspopup="menu">
 				<span class="avatar">{(session.user?.username ?? '?').slice(0, 1).toUpperCase()}</span>
 				<span class="name">{session.user?.username}</span>
@@ -165,6 +167,19 @@
 	.foot {
 		display: grid;
 		gap: 12px;
+	}
+	.ver {
+		font-size: 11.5px;
+		color: var(--muted);
+		text-align: center;
+		text-decoration: none;
+	}
+	.ver:hover {
+		text-decoration: underline;
+	}
+	.ver.warn {
+		color: var(--warn, #b7791f);
+		font-weight: 600;
 	}
 	.meter {
 		padding: 12px;

@@ -20,6 +20,16 @@ export function formatDate(ms: number): string {
 	return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
+/** "expires in 3 days" / "expired" for a timestamp that is normally in the future. */
+export function formatExpiry(ms: number): string {
+	const left = ms - Date.now();
+	if (left <= 0) return 'expired';
+	if (left < 3_600_000) return `expires in ${Math.max(1, Math.round(left / 60_000))} min`;
+	if (left < 86_400_000) return `expires in ${Math.round(left / 3_600_000)} h`;
+	const days = Math.round(left / 86_400_000);
+	return `expires in ${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
 export function formatDateTime(ms: number): string {
 	return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }

@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/). Syncloom is a public preview until 1.0.
 
+## [0.2.0] - 2026-12-15
+
+### Added
+- The installed version is visible: a "Syncloom x.y.z" link in the sidebar and an About card in Settings with the web app and server versions. It turns amber when they differ, which points at a stale web image.
+- Sharing with other users uses the post-quantum hybrid (X25519 + ML-KEM-768) key box. Accounts from before publish their key on the next sign-in.
+- Browser test for the Share dialog layout in Chromium, WebKit and Firefox.
+
+### Fixed
+- Public links with a future expiry read "expires just now". They now read "expires in 3 days" (or "expired").
+
 ## [0.1.1] - 2026-11-02
 
 ### Fixed

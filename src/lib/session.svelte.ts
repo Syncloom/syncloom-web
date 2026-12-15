@@ -8,7 +8,8 @@ export const session = $state({
 	user: null as UserInfo | null,
 	master: null as string | null,
 	secret: null as string | null,
-	live: false
+	live: false,
+	serverVersion: ''
 });
 
 export const signedIn = () => !!(session.token && session.master && session.secret);
@@ -56,8 +57,9 @@ export function clearSession() {
 }
 
 export async function refreshUser() {
-	const me = await api<{ user: UserInfo }>('GET', '/me');
+	const me = await api<{ user: UserInfo; server_version?: string }>('GET', '/me');
 	session.user = me.user;
+	session.serverVersion = me.server_version ?? '';
 	return me.user;
 }
 
