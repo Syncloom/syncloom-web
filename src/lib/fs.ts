@@ -356,11 +356,11 @@ export const listShares = (nodeId: string) => api<Share[]>('GET', `/shares?node_
 export const removeShare = (id: string) => api('DELETE', `/shares/${id}`);
 
 export async function shareWith(nodeId: string, username: string, permission: 'rw' | 'ro') {
-	const { public_key } = await api<{ public_key: string }>('GET', `/users/${encodeURIComponent(username.toLowerCase())}/pubkey`).catch((e) => {
+	const { public_key, pq_public_key } = await api<{ public_key: string; pq_public_key?: string }>('GET', `/users/${encodeURIComponent(username.toLowerCase())}/pubkey`).catch((e) => {
 		throw e instanceof ApiError && e.status === 404 ? new Error(`There is no user called “${username}”.`) : e;
 	});
 	const key = await nodeKey(nodeId);
-	return api<Share>('POST', '/shares', { node_id: nodeId, grantee: username, permission, sealed_key: core.share_key_with(public_key, key, nodeId) });
+	return api<Share>('POST', '/shares', { node_id: nodeId, grantee: username, permission, sealed_key: core.share_key_with(public_key, pq_public_key ?? '', key, nodeId) });
 }
 
 export const listLinks = (nodeId: string) => api<LinkInfo[]>('GET', `/links?node_id=${nodeId}`);

@@ -81,7 +81,10 @@ export function open_manifest(node_key: string, node_id: string, sealed: string)
 
 export function open_shared_key(master: string, secret: string, sealed: string, node_id: string): string;
 
-export function share_key_with(recipient_public: string, node_key: string, node_id: string): string;
+/**
+ * `recipient_pq` is the recipient's ML-KEM public key (base64), or empty for legacy accounts.
+ */
+export function share_key_with(recipient_public: string, recipient_pq: string, node_key: string, node_id: string): string;
 
 export function unwrap_node_key(parent_key: string, node_id: string, wrapped: string): string;
 
@@ -96,6 +99,12 @@ export function vault_change_password(master: string, secret: string, bundle_jso
  * Returns JSON: `{ bundle, recovery_key, auth_secret, master, secret }`.
  */
 export function vault_create(password: string): string;
+
+/**
+ * Returns the post-quantum public key (base64) to publish if the bundle lacks one, else an empty string.
+ * Send it to `POST /me/vault/pq`.
+ */
+export function vault_pq_upgrade(master: string, secret: string, bundle_json: string): string;
 
 /**
  * Returns JSON `{ master, secret }`.
@@ -137,11 +146,12 @@ export interface InitOutput {
     readonly open_link_envelope: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly open_manifest: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly open_shared_key: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
-    readonly share_key_with: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
+    readonly share_key_with: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
     readonly unwrap_node_key: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly validate_name: (a: number, b: number) => [number, number];
     readonly vault_change_password: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => [number, number, number, number];
     readonly vault_create: (a: number, b: number) => [number, number, number, number];
+    readonly vault_pq_upgrade: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];
     readonly vault_unlock: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly vault_unlock_recovery: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly wrap_node_key: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number, number, number];

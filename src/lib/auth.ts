@@ -48,12 +48,19 @@ export async function totpConfirm(token: string, id: string, code: string) {
 	return api<{ recovery_codes: string[]; token: string }>('POST', '/auth/totp/confirm', { id, code, device_name: deviceName() }, { token });
 }
 
+/** Accounts from before post-quantum sharing have no ML-KEM public key on the server: publish it (best effort). */
+async function publishPqKey(token: string, keys: { master: string; secret: string }, bundle: unknown) {
+	const pq = core.vault_pq_upgrade(keys.master, keys.secret, JSON.stringify(bundle));
+	if (pq) await api('POST', '/me/vault/pq', { pq_public_key: pq }, { token }).catch(() => {});
+}
+
 /** Unlock the vault with the account password and start the session. */
 export async function unlockAndStart(deviceToken: string, password: string) {
 	await loadCore();
 	const me = await api<{ vault: unknown | null }>('GET', '/me', undefined, { token: deviceToken });
 	if (!me.vault) throw new Error('no-vault');
 	const keys = JSON.parse(core.vault_unlock(password, JSON.stringify(me.vault)));
+	await publishPqKey(deviceToken, keys, me.vault);
 	startSession(deviceToken, keys.master, keys.secret);
 }
 
@@ -61,6 +68,7 @@ export async function unlockWithRecoveryKey(deviceToken: string, recoveryKey: st
 	await loadCore();
 	const me = await api<{ vault: unknown | null }>('GET', '/me', undefined, { token: deviceToken });
 	const keys = JSON.parse(core.vault_unlock_recovery(recoveryKey, JSON.stringify(me.vault)));
+	await publishPqKey(deviceToken, keys, me.vault);
 	startSession(deviceToken, keys.master, keys.secret);
 }
 
