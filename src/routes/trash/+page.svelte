@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ApiError } from '$lib/api';
 	import { trashList, restore, purge, type FsNode } from '$lib/fs';
 	import { live } from '$lib/live.svelte';
 	import { formatBytes, formatDate } from '$lib/format';
@@ -44,7 +45,12 @@
 	async function empty() {
 		if (!items?.length || !(await confirmDialog('Empty the trash?', { body: `${items.length} item(s) will be deleted forever.`, confirm: 'Empty trash', danger: true }))) return;
 		try {
-			for (const n of items) await purge(n.id);
+			for (const n of items) {
+				// gone already when its folder was removed first
+				await purge(n.id).catch((e) => {
+					if (!(e instanceof ApiError && e.status === 404)) throw e;
+				});
+			}
 			await load();
 			void refreshUser();
 		} catch (e) {

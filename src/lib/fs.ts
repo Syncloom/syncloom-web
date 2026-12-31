@@ -181,8 +181,19 @@ export async function sharedWithMe(): Promise<FsNode[]> {
 
 export async function trashList(): Promise<FsNode[]> {
 	const list = await api<NodeDto[]>('GET', '/nodes?trash=true');
+	// the listing already has every wrapped key: only parents outside the trash need a request, once each
+	const trashed = new Map(list.map((dto) => [dto.id, dto]));
+	const keyOf = async (dto: NodeDto): Promise<string> => {
+		let key = keys.get(dto.id);
+		if (key) return key;
+		const above = dto.parent_id ? trashed.get(dto.parent_id) : undefined;
+		const parent = !dto.parent_id ? master() : above ? await keyOf(above) : await nodeKey(dto.parent_id);
+		key = core.unwrap_node_key(parent, dto.id, dto.wrapped_key);
+		keys.set(dto.id, key);
+		return key;
+	};
 	const out: FsNode[] = [];
-	for (const dto of list) out.push(decrypt(dto, await nodeKey(dto.id)));
+	for (const dto of list) out.push(decrypt(dto, await keyOf(dto)));
 	return out;
 }
 
