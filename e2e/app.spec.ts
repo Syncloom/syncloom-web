@@ -244,8 +244,26 @@ test.describe.serial('Syncloom in a real browser', () => {
 		await pub.getByRole('button', { name: 'Open' }).click();
 		await expect(pub.getByRole('heading', { name: 'greeting.txt' })).toBeVisible();
 		await shot(pub, '11-public-link');
-		const [d] = await Promise.all([pub.waitForEvent('download'), pub.getByRole('button', { name: /Download/ }).click()]);
+		// hold the content back, so that the owner can watch the download while it runs
+		let release!: () => void;
+		const held = new Promise<void>((r) => (release = r));
+		await pub.route('**/chunks/*', async (route) => (await held, route.continue()));
+		const downloading = Promise.all([pub.waitForEvent('download'), pub.getByRole('button', { name: /Download/ }).click()]);
+		await page.getByRole('row', { name: /greeting\.txt/ }).click({ button: 'right' });
+		await pickMenu(page, 'Share…');
+		await page.getByRole('tab', { name: /Public link/ }).click();
+		const transfer = page.getByRole('dialog').locator('li.transfer');
+		await expect(page.getByRole('dialog').getByText('1 running now')).toBeVisible();
+		await expect(transfer).toContainText('greeting.txt');
+		await expect(transfer).toContainText('0 %');
+		await shot(page, '10b-download-running');
+		release();
+		const [d] = await downloading;
 		expect(fs.readFileSync((await d.path())!, 'utf8')).toBe('Hello from the browser, encrypted before upload.');
+		await expect(transfer).toContainText('all sent');
+		await expect(page.getByRole('dialog').getByText('1 downloads')).toBeVisible();
+		await shot(page, '10c-download-done');
+		await page.keyboard.press('Escape');
 		// the saved file carries the decrypted name, extension included
 		expect(d.suggestedFilename()).toBe("greeting.txt");
 		// the key is required: without the fragment nothing can be decrypted

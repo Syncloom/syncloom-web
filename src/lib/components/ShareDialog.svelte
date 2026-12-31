@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { listShares, shareWith, removeShare, listLinks, createLink, removeLink, type FsNode, type Share, type LinkInfo } from '$lib/fs';
+	import { listShares, shareWith, removeShare, listLinks, createLink, removeLink, getNode, type FsNode, type Share, type LinkInfo, type Transfer } from '$lib/fs';
 	import { notify, fail } from '$lib/toast.svelte';
 	import { formatExpiry } from '$lib/format';
 	import Dialog from './Dialog.svelte';
@@ -23,6 +23,30 @@
 		[shares, links] = await Promise.all([listShares(node.id), listLinks(node.id)]);
 	}
 	onMount(() => void load().catch(fail));
+
+	// names of the files being downloaded; the server only knows their ids
+	let names = $state<Record<string, string>>({});
+	$effect(() => {
+		for (const t of links.flatMap((l) => l.active ?? [])) {
+			if (t.node_id in names) continue;
+			names[t.node_id] = t.node_id === node.id ? node.name : '…';
+			if (t.node_id !== node.id) void getNode(t.node_id).then((n) => (names[t.node_id] = n.name), () => {});
+		}
+	});
+	// follow running downloads while the links are on screen
+	$effect(() => {
+		if (tab !== 'link') return;
+		let asking = false;
+		const timer = setInterval(async () => {
+			if (asking || document.hidden) return;
+			asking = true;
+			links = await listLinks(node.id).catch(() => links);
+			asking = false;
+		}, 2000);
+		return () => clearInterval(timer);
+	});
+	const running = (l: LinkInfo) => (l.active ?? []).filter((t) => t.state === 'active').length;
+	const percent = (t: Transfer) => (t.state === 'done' ? 100 : t.total ? Math.floor((t.sent / t.total) * 100) : 0);
 
 	async function add() {
 		busy = true;
@@ -110,11 +134,18 @@
 					<span class="grow">
 						<b>Link</b>
 						<span class="hint">
-							{l.has_password ? 'password · ' : ''}{l.expires_at ? `${formatExpiry(l.expires_at)} · ` : ''}{l.max_downloads ? `${l.downloads}/${l.max_downloads} downloads` : `${l.downloads} downloads`}
+							{l.has_password ? 'password · ' : ''}{l.expires_at ? `${formatExpiry(l.expires_at)} · ` : ''}{l.max_downloads ? `${l.downloads}/${l.max_downloads} downloads` : `${l.downloads} downloads`}{running(l) ? ` · ${running(l)} running now` : ''}
 						</span>
 					</span>
 					<button class="btn ghost icon sm" aria-label="Delete link" onclick={async () => (await removeLink(l.id).catch(fail), load())}><Icon name="trash" size={15} /></button>
 				</li>
+				{#each l.active ?? [] as t}
+					<li class="transfer">
+						<span class="name">{names[t.node_id] ?? '…'}</span>
+						<progress max="100" value={percent(t)} aria-label="Download of {names[t.node_id] ?? 'a file'}"></progress>
+						<span class="hint">{t.state === 'done' ? 'all sent' : t.state === 'stopped' ? `stopped at ${percent(t)} %` : `${percent(t)} %`}</span>
+					</li>
+				{/each}
 			{:else}
 				<li class="empty muted">No public links.</li>
 			{/each}
@@ -191,6 +222,20 @@
 	li.empty {
 		justify-content: center;
 		padding: 18px;
+	}
+	li.transfer {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 140px 9em;
+		padding: 2px 6px 2px 36px;
+	}
+	.transfer .name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.transfer progress {
+		width: 100%;
+		accent-color: var(--accent);
 	}
 	.grow {
 		flex: 1;

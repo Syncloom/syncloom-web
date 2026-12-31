@@ -512,6 +512,15 @@ export interface LinkInfo {
 	expires_at: number | null;
 	max_downloads: number | null;
 	downloads: number;
+	/** Running or just ended downloads; missing on older servers. */
+	active?: Transfer[];
+}
+
+export interface Transfer {
+	node_id: string;
+	sent: number;
+	total: number;
+	state: 'active' | 'done' | 'stopped';
 }
 
 export const listShares = (nodeId: string) => api<Share[]>('GET', `/shares?node_id=${nodeId}`);
@@ -604,8 +613,10 @@ export class PublicLink {
 	}
 
 	async *chunks(node: FsNode): AsyncGenerator<Uint8Array> {
-		const v = await this.get<VersionDto>(`/versions/${node.id}`);
-		yield* readChunks(this.keysById.get(node.id)!, node.id, v, (p) => apiGetBytes(`/public/${this.token}${p}`, this.headers(), null));
+		// lets the owner of the link watch the progress
+		const headers = { ...this.headers(), 'x-download-id': core.new_uuid() };
+		const v = await api<VersionDto>('GET', `/public/${this.token}/versions/${node.id}`, undefined, { token: null, headers });
+		yield* readChunks(this.keysById.get(node.id)!, node.id, v, (p) => apiGetBytes(`/public/${this.token}${p}`, headers, null));
 	}
 
 	/** Streams into a file where the browser supports it, so that large files need not fit into memory. */
