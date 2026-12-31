@@ -216,12 +216,12 @@
 			<p class="muted sub">Use any one of your second factors.</p>
 			<div class="seg" role="tablist">
 				{#if methods.includes('totp')}<button role="tab" aria-selected={mfaMethod === 'totp'} class:on={mfaMethod === 'totp'} onclick={() => ((mfaMethod = 'totp'), (error = ''))}><Icon name="clock" size={15} /> App</button>{/if}
-				{#if methods.includes('webauthn')}<button role="tab" aria-selected={mfaMethod === 'key'} class:on={mfaMethod === 'key'} onclick={() => ((mfaMethod = 'key'), (error = ''))}><Icon name="fingerprint" size={15} /> Key</button>{/if}
+				{#if methods.includes('webauthn')}<button role="tab" aria-selected={mfaMethod === 'key'} class:on={mfaMethod === 'key'} onclick={() => ((mfaMethod = 'key'), (error = ''))}><Icon name="fingerprint" size={15} /> Passkey</button>{/if}
 				<button role="tab" aria-selected={mfaMethod === 'recovery'} class:on={mfaMethod === 'recovery'} onclick={() => ((mfaMethod = 'recovery'), (error = ''))}><Icon name="restore" size={15} /> Recovery</button>
 			</div>
 			<form onsubmit={(e) => (e.preventDefault(), submitMfa())}>
 				{#if mfaMethod === 'key'}
-					<p class="hint center">Insert your security key and touch it when it blinks.</p>
+					<p class="hint center">Confirm with your passkey, or insert your security key and touch it.</p>
 				{:else}
 					<div class="field">
 						<label for="c">{mfaMethod === 'totp' ? '6-digit code' : 'Recovery code'}</label>
@@ -230,7 +230,7 @@
 					</div>
 				{/if}
 				{#if error}<p class="error" role="alert">{error}</p>{/if}
-				<button class="btn primary big" disabled={busy || (mfaMethod !== 'key' && !code.trim())}>{busy ? 'Verifying…' : mfaMethod === 'key' ? 'Use security key' : 'Verify'}</button>
+				<button class="btn primary big" disabled={busy || (mfaMethod !== 'key' && !code.trim())}>{busy ? 'Verifying…' : mfaMethod === 'key' ? 'Use passkey or security key' : 'Verify'}</button>
 			</form>
 			<p class="foot muted"><button class="link" onclick={() => ((step = 'credentials'), (error = ''))}>Use a different account</button></p>
 		{:else if step === 'oidc-create' || step === 'oidc-unlock'}

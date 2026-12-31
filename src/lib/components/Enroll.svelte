@@ -9,6 +9,7 @@
 	let { token, onDone, onCancel, webauthn = true }: { token: string; onDone: (r: Result) => void; onCancel?: () => void; webauthn?: boolean } = $props();
 
 	let step = $state<'choose' | 'totp' | 'key'>('choose');
+	let passkey = $state(false);
 	let busy = $state(false);
 	let name = $state('');
 	let setup = $state<{ id: string; secret: string; otpauth_url: string } | null>(null);
@@ -45,7 +46,7 @@
 		busy = true;
 		error = '';
 		try {
-			onDone(await registerSecurityKey(token, name.trim() || 'Security key'));
+			onDone(await registerSecurityKey(token, name.trim() || (passkey ? 'Passkey' : 'Security key'), undefined, passkey));
 		} catch (e) {
 			error = e instanceof Error && e.name === 'NotAllowedError' ? 'The request was cancelled or timed out.' : e instanceof Error ? e.message : String(e);
 		} finally {
@@ -65,7 +66,12 @@
 			<span><b>Authenticator app</b><small>Google Authenticator, 1Password, Aegis, Authy …</small></span>
 			<Icon name="chevron" />
 		</button>
-		<button class="opt" onclick={() => (step = 'key')} disabled={busy || !webauthn || !webauthnSupported()}>
+		<button class="opt" onclick={() => ((passkey = true), (step = 'key'))} disabled={busy || !webauthn || !webauthnSupported()}>
+			<span class="ico"><Icon name="fingerprint" size={22} /></span>
+			<span><b>Passkey</b><small>{webauthnSupported() ? 'Touch ID, Windows Hello, your phone or password manager' : 'Not supported by this browser'}</small></span>
+			<Icon name="chevron" />
+		</button>
+		<button class="opt" onclick={() => ((passkey = false), (step = 'key'))} disabled={busy || !webauthn || !webauthnSupported()}>
 			<span class="ico"><Icon name="fingerprint" size={22} /></span>
 			<span><b>Security key</b><small>{webauthnSupported() ? 'YubiKey or any FIDO2 hardware key' : 'Not supported by this browser'}</small></span>
 			<Icon name="chevron" />
@@ -90,9 +96,9 @@
 {:else}
 	<div class="stack center">
 		<div class="keyart"><Icon name="fingerprint" size={44} /></div>
-		<p class="hint">Insert your security key, then press the button and touch the key when it blinks.</p>
+		<p class="hint">{passkey ? 'Press the button, then confirm where you want to save the passkey.' : 'Insert your security key, then press the button and touch the key when it blinks.'}</p>
 		{#if error}<span class="error">{error}</span>{/if}
-		<button class="btn primary" onclick={addKey} disabled={busy}>{busy ? 'Waiting for your key…' : 'Register security key'}</button>
+		<button class="btn primary" onclick={addKey} disabled={busy}>{busy ? 'Waiting…' : passkey ? 'Create passkey' : 'Register security key'}</button>
 		<button class="btn ghost" onclick={() => ((step = 'choose'), (error = ''))}>Back</button>
 	</div>
 {/if}

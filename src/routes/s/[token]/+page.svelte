@@ -17,6 +17,15 @@
 	let stack = $state<FsNode[]>([]);
 	let items = $state<FsNode[]>([]);
 	let busy = $state('');
+	let progress = $state({ done: 0, total: 0, started: 0 });
+	const percent = $derived(progress.total ? Math.floor((progress.done / progress.total) * 100) : 0);
+	const remaining = $derived.by(() => {
+		const seconds = (Date.now() - progress.started) / 1000;
+		if (!progress.done || seconds < 3) return 'estimating time…';
+		const left = ((progress.total - progress.done) / progress.done) * seconds;
+		const time = left < 60 ? 'less than a minute' : left < 5400 ? `about ${Math.round(left / 60)} min` : `about ${Math.round(left / 3600)} h`;
+		return `${formatBytes(progress.done / seconds)}/s · ${time} left`;
+	});
 	const here = $derived(stack[stack.length - 1]);
 
 	async function open(pw: string | null) {
@@ -60,10 +69,13 @@
 		items = await link!.list(stack[i]).catch((e) => (fail(e), []));
 	}
 	async function download(n: FsNode) {
+		if (busy) return;
 		busy = n.id;
+		progress = { done: 0, total: n.size, started: Date.now() };
 		try {
-			await link!.save(n);
+			await link!.save(n, (p) => (progress = { ...p, started: progress.started }));
 		} catch (e) {
+			if (e instanceof DOMException && e.name === 'AbortError') return; // closed the save dialog
 			fail(e instanceof ApiError && e.status === 403 ? new Error('The download limit for this link has been reached.') : e);
 		} finally {
 			busy = '';
@@ -71,6 +83,8 @@
 	}
 </script>
 
+<!-- leaving the page throws the download away -->
+<svelte:window onbeforeunload={(e) => busy && e.preventDefault()} />
 <svelte:head><title>{phase === 'ready' ? here.name : 'Shared'} · Syncloom</title></svelte:head>
 <div class="page">
 	<div class="glow" aria-hidden="true"></div>
@@ -104,7 +118,7 @@
 						<FileIcon name={here.name} kind="file" size={72} />
 						<h2>{here.name}</h2>
 						<p class="muted">{formatBytes(here.size)} · {formatDate(here.updatedAt)}</p>
-						<button class="btn primary" disabled={busy === here.id} onclick={() => download(here)}><Icon name="download" size={16} /> {busy ? 'Decrypting…' : 'Download'}</button>
+						<button class="btn primary" disabled={!!busy} onclick={() => download(here)}><Icon name="download" size={16} /> {busy ? 'Downloading…' : 'Download'}</button>
 					</div>
 				{:else}
 					<ul>
@@ -113,13 +127,20 @@
 								<button class="r" onclick={() => (n.kind === 'folder' ? enter(n) : download(n))}>
 									<FileIcon name={n.name} kind={n.kind} size={36} />
 									<span class="g"><b>{n.name}</b><span class="muted">{n.kind === 'file' ? formatBytes(n.size) : 'Folder'}</span></span>
-									{#if n.kind === 'file'}<span class="btn sm"><Icon name="download" size={14} /> {busy === n.id ? '…' : 'Download'}</span>{:else}<Icon name="chevron" size={16} />{/if}
+									{#if n.kind === 'file'}<span class="btn sm"><Icon name="download" size={14} /> {busy === n.id ? `${percent} %` : 'Download'}</span>{:else}<Icon name="chevron" size={16} />{/if}
 								</button>
 							</li>
 						{:else}
 							<li class="empty muted">This folder is empty.</li>
 						{/each}
 					</ul>
+				{/if}
+				{#if busy}
+					<div class="progress" role="status">
+						<progress max="100" value={percent} aria-label="Download progress"></progress>
+						<span class="muted">{percent} % · {formatBytes(progress.done)} of {formatBytes(progress.total)} · {remaining}</span>
+						<span class="muted">Downloading and decrypting on your device. Keep this page open.</span>
+					</div>
 				{/if}
 			</div>
 		{/if}
@@ -264,6 +285,17 @@
 		gap: 10px;
 		padding: 34px 10px;
 		text-align: center;
+	}
+	.progress {
+		display: grid;
+		gap: 6px;
+		text-align: center;
+		font-size: 12.5px;
+	}
+	progress {
+		width: 100%;
+		height: 8px;
+		accent-color: var(--accent);
 	}
 	.empty {
 		padding: 30px;

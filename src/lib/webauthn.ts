@@ -31,9 +31,9 @@ function prepare(options: any) {
 	return pk;
 }
 
-/** Enroll a hardware security key. `token` is an enrollment or device token. */
-export async function registerSecurityKey(token: string, name: string, device = deviceName()): Promise<{ recovery_codes: string[]; token: string }> {
-	const options = await api<any>('POST', '/auth/webauthn/register/start', undefined, { token });
+/** Enroll a passkey or a hardware security key. `token` is an enrollment or device token. */
+export async function registerSecurityKey(token: string, name: string, device = deviceName(), passkey = false): Promise<{ recovery_codes: string[]; token: string }> {
+	const options = await api<any>('POST', `/auth/webauthn/register/start?passkey=${passkey}`, undefined, { token });
 	const cred = (await navigator.credentials.create({ publicKey: prepare(options) })) as PublicKeyCredential | null;
 	if (!cred) throw new Error('No security key was registered.');
 	const r = cred.response as AuthenticatorAttestationResponse;

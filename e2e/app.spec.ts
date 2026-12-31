@@ -161,6 +161,30 @@ test.describe.serial('Syncloom in a real browser', () => {
 		await expect(page.getByRole('row', { name: /greeting\.txt/ })).toBeVisible();
 	});
 
+	test('touch screens: a tap opens a folder, the ⋮ menu renames and moves', async () => {
+		const touchscreen = await page.context().newCDPSession(page);
+		await page.getByRole('button', { name: 'Folder', exact: true }).click();
+		await page.getByRole('dialog').getByRole('textbox').fill('Tap me');
+		await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+		await touchscreen.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+		await page.setViewportSize({ width: 390, height: 760 });
+
+		const row = page.getByRole('row', { name: /Tap me/ });
+		await row.getByRole('button', { name: 'More actions for Tap me' }).click();
+		await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: 'Move…' })).toBeVisible();
+		await expect(page.getByText('1 selected')).toHaveCount(0);
+		await page.keyboard.press('Escape');
+
+		await row.locator('.t').click();
+		await expect(page).toHaveURL(/\/f\//);
+		await shot(page, '03b-touch');
+
+		await touchscreen.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+		await page.setViewportSize({ width: 1360, height: 860 });
+		await page.getByRole('button', { name: 'My files' }).click();
+	});
+
 	test('key/value namespace', async () => {
 		await page.getByRole('link', { name: 'Key/value' }).click();
 		await page.getByRole('button', { name: 'New namespace' }).click();
@@ -239,7 +263,7 @@ test.describe.serial('Syncloom in a real browser', () => {
 		await page.getByRole('button', { name: /Security key/ }).click();
 		await page.getByRole('button', { name: 'Register security key' }).click();
 		await expect(page.getByText('YubiKey')).toBeVisible({ timeout: 20_000 });
-		await expect(page.locator('li', { hasText: 'Security key' })).toHaveCount(1);
+		await expect(page.locator('li', { hasText: 'Passkey or security key' })).toHaveCount(1);
 		await shot(page, '12-settings-2fa');
 
 		// removal is possible while others remain
@@ -262,8 +286,8 @@ test.describe.serial('Syncloom in a real browser', () => {
 		await page.getByRole('button', { name: 'Sign in' }).click();
 		await expect(page.getByRole('heading', { name: 'Verify it’s you' })).toBeVisible();
 		await shot(page, '13-mfa');
-		await page.getByRole('tab', { name: /Key/ }).click();
-		await page.getByRole('button', { name: 'Use security key' }).click();
+		await page.getByRole('tab', { name: /Passkey/ }).click();
+		await page.getByRole('button', { name: 'Use passkey or security key' }).click();
 		await expect(page.getByRole('row', { name: /greeting\.txt/ })).toBeVisible({ timeout: 30_000 });
 
 		await signOut(page);
@@ -291,7 +315,7 @@ test.describe.serial('Syncloom in a real browser', () => {
 
 		// the app opens this page in its web-authentication session; parameters travel in the fragment
 		await page.goto(`/native/security-key#mode=login&token=${mfaToken}&device=Test%20Mac`);
-		await page.getByRole('button', { name: 'Use security key' }).click();
+		await page.getByRole('button', { name: 'Use passkey or security key' }).click();
 		await expect(page.locator('body')).toHaveAttribute('data-result', /^syncloom:\/\/security-key#token=/, { timeout: 20_000 });
 		const deviceToken = new URLSearchParams((await page.locator('body').getAttribute('data-result'))!.split('#')[1]).get('token')!;
 		const me = (t: string) => page.evaluate(async (t) => (await (await fetch('/api/v1/me/mfa', { headers: { authorization: `Bearer ${t}` } })).json()) as { kind: string }[], t);

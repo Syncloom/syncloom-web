@@ -2,6 +2,20 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/). Syncloom is a public preview until 1.0.
 
+## [0.4.0] - 2026-12-31
+
+### Added
+- Passkeys for enrollment and sign-in.
+- Public links show download progress, speed and time left.
+
+### Changed
+- Downloads fetch several chunks at once and retry failed ones; large public-link downloads go straight to disk where the browser supports it.
+- Touch screens: one tap opens a folder or file; rename and move are in the menu (also in grid view).
+- Names are unique within a folder.
+
+### Fixed
+- Retrying an interrupted upload no longer adds a second file.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

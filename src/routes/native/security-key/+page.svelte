@@ -33,18 +33,18 @@
 		location.href = url;
 	}
 
-	async function go() {
+	async function go(passkey = false) {
 		busy = true;
 		error = '';
 		try {
 			if (mode === 'login') {
 				back({ token: await loginWithSecurityKey(token, device || undefined) });
 			} else {
-				const r = await registerSecurityKey(token, name, device || undefined);
+				const r = await registerSecurityKey(token, passkey && name === 'Security key' ? 'Passkey' : name, device || undefined, passkey);
 				back({ token: r.token, codes: r.recovery_codes.join(',') });
 			}
 		} catch (e) {
-			error = e instanceof Error && e.name === 'NotAllowedError' ? 'The security key was not used. Try again.' : e instanceof Error ? e.message : String(e);
+			error = e instanceof Error && e.name === 'NotAllowedError' ? 'The request was cancelled or timed out. Try again.' : e instanceof Error ? e.message : String(e);
 			busy = false;
 		}
 	}
@@ -54,14 +54,15 @@
 <main>
 	<div class="card">
 		<Logo size={44} word={false} />
-		<h1>{mode === 'login' ? 'Use your security key' : 'Add a security key'}</h1>
+		<h1>{mode === 'login' ? 'Use your passkey or security key' : 'Add a passkey or security key'}</h1>
 		<p class="muted">
-			{mode === 'login' ? 'Insert or tap your key, then confirm below. You return to Syncloom automatically.' : 'Insert or tap the key you want to add, then confirm below.'}
+			{mode === 'login' ? 'Confirm with your passkey or security key. You return to Syncloom automatically.' : 'Choose what you want to add, then follow your browser.'}
 		</p>
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
-		<button class="btn primary big" onclick={go} disabled={busy || !ready || !token || !webauthnSupported()}>
-			{busy ? 'Waiting for your key…' : mode === 'login' ? 'Use security key' : 'Register security key'}
+		<button class="btn primary big" onclick={() => go()} disabled={busy || !ready || !token || !webauthnSupported()}>
+			{busy ? 'Waiting…' : mode === 'login' ? 'Use passkey or security key' : 'Register security key'}
 		</button>
+		{#if mode !== 'login'}<button class="btn big" onclick={() => go(true)} disabled={busy || !ready || !token || !webauthnSupported()}>Create passkey</button>{/if}
 		<button class="btn ghost" onclick={() => back({ error: 'cancelled' })}>Cancel</button>
 	</div>
 </main>

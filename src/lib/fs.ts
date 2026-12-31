@@ -107,10 +107,59 @@ function decryptList(list: NodeDto[], parentKey: string): FsNode[] {
 
 const byName = (a: FsNode, b: FsNode) => (a.kind === 'folder' ? 0 : 1) - (b.kind === 'folder' ? 0 : 1) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
 
-export async function listFolder(parent: string | null): Promise<FsNode[]> {
+async function listUnchecked(parent: string | null): Promise<FsNode[]> {
 	const q = parent ? `?parent=${parent}` : '';
 	const list = await api<NodeDto[]>('GET', `/nodes${q}`);
-	return decryptList(list, parent ? await nodeKey(parent) : master()).sort(byName);
+	return decryptList(list, parent ? await nodeKey(parent) : master());
+}
+
+/** `name`, or `name (2)` and so on if one of `taken` already has it. Same rule as `names::unique_name` in the core. */
+function uniqueName(taken: string[], name: string): string {
+	const keys = new Set(taken.map((t) => core.collision_key(t)));
+	if (!keys.has(core.collision_key(name))) return name;
+	const dot = name.lastIndexOf('.');
+	const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+	for (let i = 2; ; i++) {
+		const candidate = `${stem} (${i})${ext}`;
+		if (!keys.has(core.collision_key(candidate))) return candidate;
+	}
+}
+
+async function freeName(parent: string | null, name: string, ownId?: string) {
+	return uniqueName((await listUnchecked(parent)).filter((n) => n.id !== ownId).map((n) => n.name), name);
+}
+
+async function setName(id: string, name: string) {
+	const key = await nodeKey(id);
+	await api('PATCH', `/nodes/${id}`, { enc_name: core.encrypt_name(key, id, name) });
+}
+
+/**
+ * Two entries of one folder never keep the same name (same rule as `Client::list` in the core): the server
+ * cannot check this, so extra ones are renamed here, on the server, and every client shows the same names.
+ */
+export async function listFolder(parent: string | null): Promise<FsNode[]> {
+	const list = await listUnchecked(parent);
+	// who keeps the name: folders, then files with content, then the oldest
+	const rank = (n: FsNode) => (n.kind === 'folder' ? 0 : n.headVersion ? 1 : 2);
+	const order = [...list].sort((a, b) => rank(a) - rank(b) || a.updatedAt - b.updatedAt || (a.id < b.id ? -1 : 1));
+	const seen = new Set<string>();
+	for (const n of order) {
+		const k = core.collision_key(n.name);
+		if (!seen.has(k) || n.access === 'ro') {
+			seen.add(k);
+			continue;
+		}
+		const free = uniqueName(list.map((o) => o.name), n.name);
+		try {
+			await setName(n.id, free);
+			n.name = free;
+			seen.add(core.collision_key(free));
+		} catch {
+			// the next listing tries again
+		}
+	}
+	return list.sort(byName);
 }
 
 export async function getNode(id: string): Promise<FsNode> {
@@ -161,6 +210,7 @@ export function validateName(name: string) {
 
 async function createNode(parent: string | null, kind: 'file' | 'folder' | 'kv', name: string, meta = { mtime_ms: 0, executable: false }): Promise<{ node: FsNode; key: string }> {
 	validateName(name);
+	name = await freeName(parent, name);
 	const id = core.new_uuid();
 	const key = core.new_key();
 	const parentKey = parent ? await nodeKey(parent) : master();
@@ -180,14 +230,18 @@ export const createFolder = async (parent: string | null, name: string) => (awai
 
 export async function rename(id: string, name: string) {
 	validateName(name);
-	const key = await nodeKey(id);
-	await api('PATCH', `/nodes/${id}`, { enc_name: core.encrypt_name(key, id, name) });
+	const { parent_id } = await api<NodeDto>('GET', `/nodes/${id}`);
+	// in a folder shared with us only the folder itself is visible, not what lies next to it
+	await setName(id, await freeName(parent_id ?? null, name, id).catch(() => name));
 }
 
 export async function moveTo(id: string, newParent: string | null) {
 	const key = await nodeKey(id);
 	const parentKey = newParent ? await nodeKey(newParent) : master();
-	await api('PATCH', `/nodes/${id}`, { parent_id: newParent, to_root: newParent === null, wrapped_key: core.wrap_node_key(parentKey, id, key) });
+	const current = (await getNode(id)).name;
+	const free = await freeName(newParent, current, id);
+	const enc_name = free !== current ? core.encrypt_name(key, id, free) : undefined;
+	await api('PATCH', `/nodes/${id}`, { enc_name, parent_id: newParent, to_root: newParent === null, wrapped_key: core.wrap_node_key(parentKey, id, key) });
 }
 
 export const trash = (id: string) => api('DELETE', `/nodes/${id}`);
@@ -243,14 +297,27 @@ export async function uploadContent(id: string, base: string | null, blob: Blob,
 }
 
 export async function uploadFile(parent: string | null, file: File, onProgress?: (p: Progress) => void, signal?: AbortSignal): Promise<FsNode> {
-	const { node } = await createNode(parent, 'file', file.name, { mtime_ms: file.lastModified, executable: false });
+	const meta = { mtime_ms: file.lastModified, executable: false };
+	// an interrupted earlier attempt left an entry without content: continue with it, do not add a second one
+	const wanted = core.collision_key(file.name);
+	const unfinished = (await listFolder(parent)).find((n) => n.kind === 'file' && !n.headVersion && core.collision_key(n.name) === wanted);
+	let id = unfinished?.id ?? (await createNode(parent, 'file', file.name, meta)).node.id;
 	try {
-		await uploadContent(node.id, null, file, onProgress, signal);
+		try {
+			await uploadContent(id, null, file, onProgress, signal);
+		} catch (e) {
+			if (!unfinished || !(e instanceof ApiError) || e.status !== 409) throw e;
+			// someone else finished that entry in the meantime, so this file needs its own
+			id = (await createNode(parent, 'file', file.name, meta)).node.id;
+			await uploadContent(id, null, file, onProgress, signal);
+		}
 	} catch (e) {
-		await trash(node.id).catch(() => {}); // do not leave an empty placeholder behind
+		// after a lost connection or a server hiccup keep the entry, so that trying again resumes it
+		const transient = !signal?.aborted && (e instanceof TypeError || (e instanceof ApiError && (e.status === 0 || e.status >= 500)));
+		if (!transient) await trash(id).catch(() => {});
 		throw e;
 	}
-	return getNode(node.id);
+	return getNode(id);
 }
 
 /** Replace the content of an existing file with a new version. */
@@ -261,12 +328,37 @@ export async function uploadNewVersion(node: FsNode, file: Blob, onProgress?: (p
 
 type Fetcher = (path: string) => Promise<Uint8Array>;
 
+// a file is thousands of small chunks: fetching them one by one would spend most of the time waiting
+const PARALLEL = 8;
+
+/** A lost request must not throw away a large download, so try it again a few times. */
+async function retrying(fetch: () => Promise<Uint8Array>): Promise<Uint8Array> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await fetch();
+		} catch (e) {
+			const transient = e instanceof TypeError || (e instanceof ApiError && e.status >= 500);
+			if (!transient || attempt >= 4) throw e;
+			await new Promise((r) => setTimeout(r, attempt * 1000));
+		}
+	}
+}
+
 async function* readChunks(key: string, nodeId: string, v: { manifest: string }, fetchChunk: Fetcher): AsyncGenerator<Uint8Array> {
 	const manifest = JSON.parse(core.open_manifest(key, nodeId, v.manifest)) as { chunks: { hash: string }[]; content_hash: string };
 	const hasher = new core.ContentHasher();
 	try {
+		// download ahead, but decrypt and hand on in file order
+		const ahead: Promise<Uint8Array>[] = [];
+		let next = 0;
 		for (const c of manifest.chunks) {
-			const plain = core.decrypt_chunk(key, nodeId, await fetchChunk(`/chunks/${c.hash}`), c.hash);
+			while (ahead.length < PARALLEL && next < manifest.chunks.length) {
+				const { hash } = manifest.chunks[next++];
+				const p = retrying(() => fetchChunk(`/chunks/${hash}`));
+				p.catch(() => {}); // reported when its turn comes
+				ahead.push(p);
+			}
+			const plain = core.decrypt_chunk(key, nodeId, await ahead.shift()!, c.hash);
 			hasher.update(plain);
 			yield plain;
 		}
@@ -446,10 +538,27 @@ export class PublicLink {
 		yield* readChunks(this.keysById.get(node.id)!, node.id, v, (p) => apiGetBytes(`/public/${this.token}${p}`, this.headers(), null));
 	}
 
-	async save(node: FsNode) {
+	/** Streams into a file where the browser supports it, so that large files need not fit into memory. */
+	async save(node: FsNode, onProgress?: (p: Progress) => void) {
+		const picker = (window as any).showSaveFilePicker as undefined | ((o: any) => Promise<any>);
+		// must be asked for first, while the click still counts as the user's
+		const w = picker && node.size > 64 * 1024 * 1024 ? await (await picker({ suggestedName: node.name })).createWritable() : null;
 		const parts: BlobPart[] = [];
-		for await (const c of this.chunks(node)) parts.push(c as unknown as BlobPart);
-		saveAs(parts, node.name);
+		let done = 0;
+		try {
+			onProgress?.({ done, total: node.size });
+			for await (const c of this.chunks(node)) {
+				if (w) await w.write(c);
+				else parts.push(c as unknown as BlobPart);
+				done += c.length;
+				onProgress?.({ done, total: node.size });
+			}
+			await w?.close();
+		} catch (e) {
+			await w?.abort?.();
+			throw e;
+		}
+		if (!w) saveAs(parts, node.name);
 	}
 }
 

@@ -29,6 +29,7 @@
 	let sort = $state<{ by: 'name' | 'size' | 'date'; dir: 1 | -1 }>({ by: 'name', dir: 1 });
 	let menu = $state<{ x: number; y: number; node: FsNode | null } | null>(null);
 	let dragging = $state(0);
+	let touch = $state(false); // finger as the main pointer: one tap opens, everything else is in the ⋮ menu
 	let dragIds = $state<string[]>([]); // nodes being dragged inside the app, to move them
 	let dropTarget = $state<string | null>(null); // folder or breadcrumb under the pointer
 	let share = $state<FsNode | null>(null);
@@ -56,6 +57,11 @@
 
 	onMount(() => {
 		view = (localStorage.getItem('syncloom.view') as 'list' | 'grid') ?? 'list';
+		const coarse = matchMedia('(pointer: coarse)');
+		const update = () => (touch = coarse.matches);
+		update();
+		coarse.addEventListener('change', update);
+		return () => coarse.removeEventListener('change', update);
 	});
 	$effect(() => localStorage.setItem('syncloom.view', view));
 
@@ -219,6 +225,14 @@
 		selected = s;
 	}
 
+	const tap = (n: FsNode, e: MouseEvent) => (touch || e.detail === 2 ? open(n) : pick(n, e));
+	function moreMenu(n: FsNode, e: MouseEvent) {
+		e.stopPropagation();
+		// selecting would bring up the bar for moving and trashing, which touch screens do not use
+		selected = new Set(touch ? [] : [n.id]);
+		menu = { x: e.clientX - 150, y: e.clientY + 8, node: n };
+	}
+
 	function nodeMenu(n: FsNode) {
 		const many = selected.has(n.id) && selected.size > 1;
 		const targets = many ? items.filter((i) => selected.has(i.id)) : [n];
@@ -323,7 +337,7 @@
 					class="row"
 					class:sel={selected.has(n.id)}
 					role="row"
-					draggable={canWrite && n.access !== 'ro'}
+					draggable={!touch && canWrite && n.access !== 'ro'}
 					class:dropt={dropTarget === n.id}
 					ondragstart={(e) => dragStart(n, e)}
 					ondragend={dragEnd}
@@ -331,16 +345,16 @@
 					ondragleave={() => targetLeave(n.id)}
 					ondrop={(e) => targetDrop(e, n.id, n.id, isDest(n), true)}
 					tabindex="0"
-					onclick={(e) => (e.detail === 2 ? open(n) : pick(n, e))}
-					onkeydown={(e) => e.key === 'Enter' && open(n)}
-					oncontextmenu={(e) => (e.preventDefault(), !selected.has(n.id) && (selected = new Set([n.id])), (menu = { x: e.clientX, y: e.clientY, node: n }))}
+					onclick={(e) => tap(n, e)}
+					onkeydown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open(n)}
+					oncontextmenu={(e) => (e.preventDefault(), !touch && (!selected.has(n.id) && (selected = new Set([n.id])), (menu = { x: e.clientX, y: e.clientY, node: n })))}
 				>
 					<span class="name" role="cell"><FileIcon name={n.name} kind={n.kind} size={36} /><span class="t">{n.name}</span>{#if n.kind === 'file' && !n.headVersion}<span class="badge neutral">uploading…</span>{/if}{#if n.access !== 'owner'}<span class="badge neutral">{n.access === 'rw' ? 'shared · edit' : 'shared · view'}</span>{/if}</span>
 					<span class="col muted" role="cell">{formatDate(n.mtime || n.updatedAt)}</span>
 					<span class="col num muted" role="cell">{n.kind === 'file' ? formatBytes(n.size) : '—'}</span>
 					<span class="act" role="cell">
 						{#if n.kind === 'file'}<button class="btn ghost icon sm" aria-label="Download {n.name}" disabled={!n.headVersion} onclick={(e) => (e.stopPropagation(), saveToDisk(n).catch(fail))}><Icon name="download" size={16} /></button>{/if}
-						<button class="btn ghost icon sm" aria-label="More actions for {n.name}" onclick={(e) => (e.stopPropagation(), (selected = new Set([n.id])), (menu = { x: e.clientX - 150, y: e.clientY + 8, node: n }))}><Icon name="more" size={16} /></button>
+						<button class="btn ghost icon sm" aria-label="More actions for {n.name}" onclick={(e) => moreMenu(n, e)}><Icon name="more" size={16} /></button>
 					</span>
 				</div>
 			{/each}
@@ -353,7 +367,7 @@
 					class="tile card"
 					class:sel={selected.has(n.id)}
 					role="button"
-					draggable={canWrite && n.access !== 'ro'}
+					draggable={!touch && canWrite && n.access !== 'ro'}
 					class:dropt={dropTarget === n.id}
 					ondragstart={(e) => dragStart(n, e)}
 					ondragend={dragEnd}
@@ -361,10 +375,11 @@
 					ondragleave={() => targetLeave(n.id)}
 					ondrop={(e) => targetDrop(e, n.id, n.id, isDest(n), true)}
 					tabindex="0"
-					onclick={(e) => (e.detail === 2 ? open(n) : pick(n, e))}
-					onkeydown={(e) => e.key === 'Enter' && open(n)}
-					oncontextmenu={(e) => (e.preventDefault(), (selected = new Set([n.id])), (menu = { x: e.clientX, y: e.clientY, node: n }))}
+					onclick={(e) => tap(n, e)}
+					onkeydown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open(n)}
+					oncontextmenu={(e) => (e.preventDefault(), !touch && ((selected = new Set([n.id])), (menu = { x: e.clientX, y: e.clientY, node: n })))}
 				>
+					<button class="btn ghost icon sm more" aria-label="More actions for {n.name}" onclick={(e) => moreMenu(n, e)}><Icon name="more" size={16} /></button>
 					<FileIcon name={n.name} kind={n.kind} size={64} />
 					<b class="t" title={n.name}>{n.name}</b>
 					<span class="muted small">{n.kind === 'file' ? formatBytes(n.size) : 'Folder'} · {formatDate(n.mtime || n.updatedAt)}</span>
@@ -574,6 +589,7 @@
 		gap: 14px;
 	}
 	.tile {
+		position: relative;
 		display: grid;
 		justify-items: center;
 		gap: 8px;
@@ -589,6 +605,22 @@
 	.tile.sel {
 		border-color: var(--accent);
 		background: var(--accent-soft);
+	}
+	.more {
+		position: absolute;
+		top: 6px;
+		right: 6px;
+		opacity: 0;
+	}
+	.tile:hover .more,
+	.tile:focus-within .more {
+		opacity: 1;
+	}
+	@media (pointer: coarse) {
+		.act,
+		.more {
+			opacity: 1;
+		}
 	}
 	.tile .t {
 		max-width: 100%;

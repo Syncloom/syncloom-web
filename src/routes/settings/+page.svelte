@@ -107,7 +107,7 @@
 <div class="stack">
 	<section class="card sec">
 		<div class="hd">
-			<div><h2>Two-step verification</h2><p class="muted">Add as many as you like, such as a spare security key. Any <b>one</b> of them signs you in.</p></div>
+			<div><h2>Two-step verification</h2><p class="muted">Add as many as you like, such as a passkey and a spare security key. Any <b>one</b> of them signs you in.</p></div>
 			{#if local}<button class="btn primary" onclick={() => (adding = true)}><Icon name="plus" size={16} /> Add</button>{/if}
 		</div>
 		{#if !local}
@@ -117,7 +117,7 @@
 				{#each methods as m (m.id)}
 					<li>
 						<span class="ico"><Icon name={m.kind === 'webauthn' ? 'fingerprint' : 'clock'} size={20} /></span>
-						<span class="grow"><b>{m.name}</b><span class="hint">{m.kind === 'webauthn' ? 'Security key' : 'Authenticator app'} · added {formatDateTime(m.created_at)}</span></span>
+						<span class="grow"><b>{m.name}</b><span class="hint">{m.kind === 'webauthn' ? 'Passkey or security key' : 'Authenticator app'} · added {formatDateTime(m.created_at)}</span></span>
 						<button class="btn ghost sm" onclick={() => rename(m)}>Rename</button>
 						<button class="btn ghost sm danger" onclick={() => remove(m)} disabled={methods.length <= 1} title={methods.length <= 1 ? 'You need at least one' : ''}>Remove</button>
 					</li>
