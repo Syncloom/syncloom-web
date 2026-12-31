@@ -3,6 +3,7 @@
 import { api, apiGetBytes, apiPutBytes, ApiError, type NodeDto, type VersionDto } from './api';
 import { core } from './core';
 import { session } from './session.svelte';
+import { writeZip, FILE, FOLDER, LINK, type ZipEntry } from './zip';
 
 export interface FsNode {
 	id: string;
@@ -12,6 +13,10 @@ export interface FsNode {
 	name: string;
 	mtime: number;
 	executable: boolean;
+	/** An app bundle packed into one zip file (see `bundle` in the core). */
+	package: boolean;
+	/** Target of a symbolic link. */
+	link?: string;
 	headVersion: string | null;
 	size: number;
 	deleted: boolean;
@@ -77,7 +82,7 @@ export async function nodeKey(id: string): Promise<string> {
 }
 
 function decrypt(dto: NodeDto, key: string): FsNode {
-	let meta = { mtime_ms: 0, executable: false };
+	let meta = { mtime_ms: 0, executable: false, package: false };
 	try {
 		meta = JSON.parse(core.decrypt_meta(key, dto.id, dto.enc_meta));
 	} catch {}
@@ -89,6 +94,8 @@ function decrypt(dto: NodeDto, key: string): FsNode {
 		name: core.decrypt_name(key, dto.id, dto.enc_name),
 		mtime: meta.mtime_ms,
 		executable: meta.executable,
+		package: !!meta.package,
+		link: (meta as { link?: string }).link,
 		headVersion: dto.head_version,
 		size: dto.size,
 		deleted: dto.deleted,
@@ -96,6 +103,9 @@ function decrypt(dto: NodeDto, key: string): FsNode {
 		access: dto.access
 	};
 }
+
+/** What a downloaded copy is called: a packed app is a zip outside Syncloom. */
+export const downloadName = (node: FsNode) => (node.package ? `${node.name}.zip` : node.name);
 
 function decryptList(list: NodeDto[], parentKey: string): FsNode[] {
 	return list.map((dto) => {
@@ -402,7 +412,7 @@ export async function downloadBlob(node: FsNode, version?: string, onProgress?: 
 export async function saveToDisk(node: FsNode, version?: string, onProgress?: (p: Progress) => void) {
 	const picker = (window as any).showSaveFilePicker as undefined | ((o: any) => Promise<any>);
 	if (picker && node.size > 64 * 1024 * 1024) {
-		const handle = await picker({ suggestedName: node.name });
+		const handle = await picker({ suggestedName: downloadName(node) });
 		const w = await handle.createWritable();
 		let done = 0;
 		try {
@@ -418,7 +428,56 @@ export async function saveToDisk(node: FsNode, version?: string, onProgress?: (p
 		}
 		return;
 	}
-	saveAs(await downloadBlob(node, version, onProgress), node.name);
+	saveAs(await downloadBlob(node, version, onProgress), downloadName(node));
+}
+
+// ---------- apps ----------
+
+/** A Mac app is a folder, shown and downloaded as one thing. */
+export const isApp = (n: FsNode) => n.kind === 'folder' && n.name.toLowerCase().endsWith('.app');
+
+async function appEntries(folder: FsNode, path: string, out: ZipEntry[]) {
+	out.push({ name: `${path}/`, mode: FOLDER | 0o755, mtime: folder.mtime || folder.updatedAt, size: 0 });
+	for (const n of (await listUnchecked(folder.id)).sort(byName)) {
+		const name = `${path}/${n.name}`;
+		const mtime = n.mtime || n.updatedAt;
+		if (n.kind === 'folder') await appEntries(n, name, out);
+		else if (n.link !== undefined) {
+			const target = new TextEncoder().encode(n.link);
+			out.push({ name, mode: LINK | 0o755, mtime, size: target.length, data: [target] });
+		} else if (n.kind === 'file') {
+			if (!n.headVersion) throw new Error(`“${n.name}” in this app has not finished uploading.`);
+			// the content is only fetched when the zip gets to it
+			const data = { [Symbol.asyncIterator]: () => downloadChunks(n) };
+			out.push({ name, mode: FILE | (n.executable ? 0o755 : 0o644), mtime, size: n.size, data });
+		}
+	}
+}
+
+/** Save an app folder as `Name.app.zip`, which unpacks into an app that still starts. */
+export async function saveApp(folder: FsNode, onProgress?: (p: Progress) => void) {
+	const fileName = `${folder.name}.zip`;
+	const picker = (window as any).showSaveFilePicker as undefined | ((o: any) => Promise<any>);
+	// must be asked for first, while the click still counts as the user's
+	const w = picker ? await (await picker({ suggestedName: fileName })).createWritable() : null;
+	const parts: BlobPart[] = [];
+	try {
+		const entries: ZipEntry[] = [];
+		await appEntries(folder, folder.name, entries);
+		const total = entries.reduce((n, e) => n + e.size, 0);
+		let done = 0;
+		await writeZip(entries, async (chunk) => {
+			if (w) await w.write(chunk);
+			else parts.push(chunk as unknown as BlobPart);
+			done += chunk.length;
+			onProgress?.({ done: Math.min(done, total), total });
+		});
+		await w?.close();
+	} catch (e) {
+		await w?.abort?.();
+		throw e;
+	}
+	if (!w) saveAs(parts, fileName);
 }
 
 // ---------- versions ----------
@@ -553,7 +612,7 @@ export class PublicLink {
 	async save(node: FsNode, onProgress?: (p: Progress) => void) {
 		const picker = (window as any).showSaveFilePicker as undefined | ((o: any) => Promise<any>);
 		// must be asked for first, while the click still counts as the user's
-		const w = picker && node.size > 64 * 1024 * 1024 ? await (await picker({ suggestedName: node.name })).createWritable() : null;
+		const w = picker && node.size > 64 * 1024 * 1024 ? await (await picker({ suggestedName: downloadName(node) })).createWritable() : null;
 		const parts: BlobPart[] = [];
 		let done = 0;
 		try {
@@ -569,7 +628,7 @@ export class PublicLink {
 			await w?.abort?.();
 			throw e;
 		}
-		if (!w) saveAs(parts, node.name);
+		if (!w) saveAs(parts, downloadName(node));
 	}
 }
 

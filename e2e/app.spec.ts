@@ -137,6 +137,22 @@ test.describe.serial('Syncloom in a real browser', () => {
 		await page.getByRole('button', { name: 'List view' }).click();
 		await shot(page, '08-list');
 
+		// a .app folder is one app: it downloads as a zip, its contents are still reachable
+		await page.getByRole('button', { name: 'Folder', exact: true }).click();
+		await page.getByRole('dialog').locator('input').fill('Tiny.app');
+		await page.getByRole('button', { name: 'Create' }).click();
+		await page.getByRole('row', { name: /Tiny\.app/ }).click({ button: 'right' });
+		await pickMenu(page, 'Show contents');
+		await input.setInputFiles({ name: 'inside.txt', mimeType: 'text/plain', buffer: Buffer.from('inside the app') });
+		await expect(page.getByRole('row', { name: /inside\.txt/ })).toBeVisible({ timeout: 30_000 });
+		await page.getByRole('button', { name: /My files/ }).click();
+		// headless Chromium cannot show the save dialog
+		await page.evaluate(() => delete (window as any).showSaveFilePicker);
+		const [app] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download Tiny.app' }).click({ force: true })]);
+		expect(app.suggestedFilename()).toBe('Tiny.app.zip');
+		const zipped = fs.readFileSync((await app.path())!);
+		expect(zipped.includes('Tiny.app/inside.txt') && zipped.includes('inside the app')).toBe(true);
+
 		// trash and restore
 		await page.getByRole('row', { name: /big\.bin/ }).click();
 		await page.keyboard.press('Delete');
@@ -354,6 +370,14 @@ test.describe.serial('Syncloom in a real browser', () => {
 		await page.getByRole('button', { name: 'Invite someone' }).click();
 		await expect(page.getByRole('dialog').locator('code.code')).toHaveText(/\S{20,}/);
 		await shot(page, '14-admin-invite');
+		// the copyable message carries a link that opens the sign-up form with the code filled in
+		const message = await page.getByRole('dialog').getByLabel('Invitation message').inputValue();
+		const link = /http\S+\/login#invite=\S+/.exec(message)![0];
+		const guest = await page.context().browser()!.newContext();
+		const visitor = await guest.newPage();
+		await visitor.goto(link);
+		await expect(visitor.getByLabel('Invite code')).toHaveValue(/\S{20,}/);
+		await guest.close();
 		await page.keyboard.press('Escape');
 		await page.emulateMedia({ colorScheme: 'dark' });
 		await shot(page, '15-admin-dark');

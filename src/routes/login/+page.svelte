@@ -42,6 +42,13 @@
 			return;
 		}
 		if (config.setup_required) step = 'register';
+		// the link from an invitation message: /login#invite=…
+		const invited = /[#&]invite=([^&]+)/.exec(location.hash);
+		if (invited) {
+			history.replaceState(null, '', location.pathname);
+			invite = decodeURIComponent(invited[1]);
+			step = 'register';
+		}
 		const m = /oidc-token=([^&]+)/.exec(location.hash);
 		if (m) {
 			history.replaceState(null, '', location.pathname);

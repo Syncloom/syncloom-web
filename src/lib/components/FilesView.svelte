@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { listFolder, pathTo, createFolder, rename, trash, moveTo, saveToDisk, uploadNewVersion, type FsNode } from '$lib/fs';
+	import { listFolder, pathTo, createFolder, rename, trash, moveTo, saveToDisk, saveApp, isApp, uploadNewVersion, type FsNode } from '$lib/fs';
 	import { enqueueUploads, filesFromDrop } from '$lib/uploads.svelte';
 	import { live } from '$lib/live.svelte';
 	import { formatBytes, formatDate } from '$lib/format';
@@ -91,7 +91,16 @@
 		}
 	});
 
-	const open = (n: FsNode) => (n.kind === 'folder' ? goto(`/f/${n.id}`) : n.kind === 'kv' ? goto(`/kv/${n.id}`) : (preview = n));
+	async function getApp(n: FsNode) {
+		notify(`Preparing “${n.name}.zip”…`);
+		try {
+			await saveApp(n);
+			notify(`“${n.name}.zip” is ready`, 'ok');
+		} catch (e) {
+			if (!(e instanceof DOMException && e.name === 'AbortError')) fail(e);
+		}
+	}
+	const open = (n: FsNode) => (isApp(n) ? getApp(n) : n.kind === 'folder' ? goto(`/f/${n.id}`) : n.kind === 'kv' ? goto(`/kv/${n.id}`) : (preview = n));
 
 	async function newFolder() {
 		const name = await promptDialog('New folder', { confirm: 'Create', value: 'Untitled folder' });
@@ -238,7 +247,12 @@
 		const targets = many ? items.filter((i) => selected.has(i.id)) : [n];
 		const w = n.access !== 'ro';
 		return [
-			{ label: n.kind === 'folder' ? 'Open' : 'Preview', icon: 'eye', action: () => open(n) },
+			...(isApp(n)
+				? [
+						{ label: 'Download', icon: 'download', action: () => getApp(n) },
+						{ label: 'Show contents', icon: 'eye', action: () => goto(`/f/${n.id}`) }
+					]
+				: [{ label: n.kind === 'folder' ? 'Open' : 'Preview', icon: 'eye', action: () => open(n) }]),
 			...(n.kind === 'file' ? [{ label: 'Download', icon: 'download', action: () => saveToDisk(n).catch(fail) }] : []),
 			{ label: 'Share…', icon: 'share', disabled: n.access !== 'owner', action: () => (share = n) },
 			'sep' as const,
@@ -349,10 +363,11 @@
 					onkeydown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open(n)}
 					oncontextmenu={(e) => (e.preventDefault(), !touch && (!selected.has(n.id) && (selected = new Set([n.id])), (menu = { x: e.clientX, y: e.clientY, node: n })))}
 				>
-					<span class="name" role="cell"><FileIcon name={n.name} kind={n.kind} size={36} /><span class="t">{n.name}</span>{#if n.kind === 'file' && !n.headVersion}<span class="badge neutral">uploading…</span>{/if}{#if n.access !== 'owner'}<span class="badge neutral">{n.access === 'rw' ? 'shared · edit' : 'shared · view'}</span>{/if}</span>
+					<span class="name" role="cell"><FileIcon name={n.name} kind={isApp(n) ? 'file' : n.kind} size={36} /><span class="t">{n.name}</span>{#if n.kind === 'file' && !n.headVersion}<span class="badge neutral">uploading…</span>{/if}{#if n.access !== 'owner'}<span class="badge neutral">{n.access === 'rw' ? 'shared · edit' : 'shared · view'}</span>{/if}</span>
 					<span class="col muted" role="cell">{formatDate(n.mtime || n.updatedAt)}</span>
-					<span class="col num muted" role="cell">{n.kind === 'file' ? formatBytes(n.size) : '—'}</span>
+					<span class="col num muted" role="cell">{n.kind === 'file' ? formatBytes(n.size) : isApp(n) ? 'App' : '—'}</span>
 					<span class="act" role="cell">
+						{#if isApp(n)}<button class="btn ghost icon sm" aria-label="Download {n.name}" onclick={(e) => (e.stopPropagation(), getApp(n))}><Icon name="download" size={16} /></button>{/if}
 						{#if n.kind === 'file'}<button class="btn ghost icon sm" aria-label="Download {n.name}" disabled={!n.headVersion} onclick={(e) => (e.stopPropagation(), saveToDisk(n).catch(fail))}><Icon name="download" size={16} /></button>{/if}
 						<button class="btn ghost icon sm" aria-label="More actions for {n.name}" onclick={(e) => moreMenu(n, e)}><Icon name="more" size={16} /></button>
 					</span>
@@ -380,9 +395,9 @@
 					oncontextmenu={(e) => (e.preventDefault(), !touch && ((selected = new Set([n.id])), (menu = { x: e.clientX, y: e.clientY, node: n })))}
 				>
 					<button class="btn ghost icon sm more" aria-label="More actions for {n.name}" onclick={(e) => moreMenu(n, e)}><Icon name="more" size={16} /></button>
-					<FileIcon name={n.name} kind={n.kind} size={64} />
+					<FileIcon name={n.name} kind={isApp(n) ? 'file' : n.kind} size={64} />
 					<b class="t" title={n.name}>{n.name}</b>
-					<span class="muted small">{n.kind === 'file' ? formatBytes(n.size) : 'Folder'} · {formatDate(n.mtime || n.updatedAt)}</span>
+					<span class="muted small">{n.kind === 'file' ? formatBytes(n.size) : isApp(n) ? 'App' : 'Folder'} · {formatDate(n.mtime || n.updatedAt)}</span>
 				</div>
 			{/each}
 		</div>

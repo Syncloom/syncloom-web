@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/). Syncloom is a public preview until 1.0.
 
+## [0.5.0] - 2026-12-31
+
+### Added
+- A `.app` folder is shown as one app and downloads as a zip with permissions and links.
+- Inviting someone gives a ready-to-send message with a link that fills in the invite code.
+- Documents and developer files packed by the Mac app appear as one item and download as a zip.
+
 ## [0.4.2] - 2026-12-31
 
 ### Fixed

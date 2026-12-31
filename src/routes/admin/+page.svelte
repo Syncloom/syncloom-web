@@ -50,6 +50,33 @@
 		if (!(await confirmDialog(`Delete ${u.username}?`, { body: 'All their files are removed permanently.', confirm: 'Delete user', danger: true }))) return;
 		await api('DELETE', `/admin/users/${u.id}`).then(load, fail);
 	}
+	/** What the admin pastes into a mail or chat. The code sits in the `#` part of the link, which is never sent to a server. */
+	function inviteText(code: string) {
+		const site = location.origin;
+		const expires = new Date(Date.now() + 7 * 86400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+		const space = settings?.default_quota_bytes ? ` with ${formatBytes(settings.default_quota_bytes)} of storage` : '';
+		return `You are invited to Syncloom
+
+Syncloom is private, end-to-end encrypted file storage and sync. You get your own account${space} on ${location.host}: keep files in sync between your devices, share folders with other users and send download links. Files are encrypted on your device; the server only ever sees encrypted data.
+
+How to join:
+1. Open this link, it fills in your invite code: ${site}/login#invite=${encodeURIComponent(code)}
+2. Choose a username and a password.
+3. Save the recovery key that is shown once. Without it, a forgotten password cannot be recovered.
+4. Set up a second sign-in step (authenticator app, passkey or security key).
+
+Invite code: ${code} (works once, expires on ${expires})
+
+Apps for Mac and Linux: https://syncloom.de/install/ (server address: ${site})`;
+	}
+	async function copy(text: string) {
+		try {
+			await navigator.clipboard.writeText(text);
+			notify('Copied', 'ok');
+		} catch {
+			notify('Copying failed. Select the text and copy it yourself.', 'error');
+		}
+	}
 	async function mkInvite() {
 		try {
 			invite = (await api<{ code: string }>('POST', '/admin/invites')).code;
@@ -124,17 +151,27 @@
 </div>
 
 {#if invite}
-	<Dialog title="Invitation" onclose={() => (invite = '')} width={460}>
-		<p class="muted">Send this code to the person. It works once and expires in 7 days. They enter it on the registration page.</p>
+	<Dialog title="Invitation" onclose={() => (invite = '')} width={600}>
+		<p class="muted">Send this message to the person. The invitation works once and expires in 7 days.</p>
+		<textarea class="input message" readonly rows="14" aria-label="Invitation message" value={inviteText(invite)} onfocus={(e) => (e.currentTarget.setSelectionRange(0, 0), (e.currentTarget.scrollTop = 0))}></textarea>
 		<code class="code">{invite}</code>
 		{#snippet footer()}
-			<button class="btn" onclick={async () => (await navigator.clipboard.writeText(invite), notify('Copied', 'ok'))}><Icon name="copy" size={15} /> Copy code</button>
-			<button class="btn primary" onclick={() => (invite = '')}>Done</button>
+			<button class="btn" onclick={() => copy(invite)}><Icon name="copy" size={15} /> Copy code only</button>
+			<button class="btn" onclick={() => (invite = '')}>Done</button>
+			<button class="btn primary" onclick={() => copy(inviteText(invite))}><Icon name="copy" size={15} /> Copy message</button>
 		{/snippet}
 	</Dialog>
 {/if}
 
 <style>
+	.message {
+		width: 100%;
+		height: auto;
+		padding: 12px;
+		resize: vertical;
+		line-height: 1.45;
+		font-size: 13px;
+	}
 	.head {
 		display: grid;
 		gap: 6px;
