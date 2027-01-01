@@ -351,7 +351,7 @@ export async function uploadNewVersion(node: FsNode, file: Blob, onProgress?: (p
 type Fetcher = (path: string) => Promise<Uint8Array>;
 
 // a file is thousands of small chunks: fetching them one by one would spend most of the time waiting
-const PARALLEL = 8;
+const PARALLEL = 16;
 
 /** A lost request must not throw away a large download, so try it again a few times. */
 async function retrying(fetch: () => Promise<Uint8Array>): Promise<Uint8Array> {
