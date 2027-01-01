@@ -3,6 +3,7 @@
 import { api, apiGetBytes, apiPutBytes, ApiError, type NodeDto, type VersionDto } from './api';
 import { core } from './core';
 import { session } from './session.svelte';
+import { openSink, saveAs } from './save';
 import { writeZip, FILE, FOLDER, LINK, type ZipEntry } from './zip';
 
 export interface FsNode {
@@ -408,27 +409,21 @@ export async function downloadBlob(node: FsNode, version?: string, onProgress?: 
 	return new Blob(parts, mime ? { type: mime } : undefined);
 }
 
-/** Save to disk. Streams straight to a file where the browser supports it, otherwise via a Blob. */
+/** Save to disk, without holding a large file in memory where the browser allows that (see save.ts). */
 export async function saveToDisk(node: FsNode, version?: string, onProgress?: (p: Progress) => void) {
-	const picker = (window as any).showSaveFilePicker as undefined | ((o: any) => Promise<any>);
-	if (picker && node.size > 64 * 1024 * 1024) {
-		const handle = await picker({ suggestedName: downloadName(node) });
-		const w = await handle.createWritable();
-		let done = 0;
-		try {
-			for await (const c of downloadChunks(node, version)) {
-				await w.write(c);
-				done += c.length;
-				onProgress?.({ done, total: node.size });
-			}
-			await w.close();
-		} catch (e) {
-			await w.abort?.();
-			throw e;
+	const out = await openSink(downloadName(node), node.size);
+	let done = 0;
+	try {
+		for await (const c of downloadChunks(node, version)) {
+			await out.write(c);
+			done += c.length;
+			onProgress?.({ done, total: node.size });
 		}
-		return;
+		await out.close();
+	} catch (e) {
+		await out.abort();
+		throw e;
 	}
-	saveAs(await downloadBlob(node, version, onProgress), downloadName(node));
 }
 
 // ---------- apps ----------
@@ -457,27 +452,27 @@ async function appEntries(folder: FsNode, path: string, out: ZipEntry[]) {
 /** Save an app folder as `Name.app.zip`, which unpacks into an app that still starts. */
 export async function saveApp(folder: FsNode, onProgress?: (p: Progress) => void) {
 	const fileName = `${folder.name}.zip`;
-	const picker = (window as any).showSaveFilePicker as undefined | ((o: any) => Promise<any>);
-	// must be asked for first, while the click still counts as the user's
-	const w = picker ? await (await picker({ suggestedName: fileName })).createWritable() : null;
-	const parts: BlobPart[] = [];
+	// the size is only known after reading the folder, but the save dialog must be asked for while the click
+	// still counts as the user's, so plan for a large file
+	const picker = 'showSaveFilePicker' in window;
+	let out = picker ? await openSink(fileName, Number.MAX_SAFE_INTEGER) : null;
 	try {
 		const entries: ZipEntry[] = [];
 		await appEntries(folder, folder.name, entries);
 		const total = entries.reduce((n, e) => n + e.size, 0);
+		// headers and the index add a little to the data
+		out ??= await openSink(fileName, total + entries.length * 512 + 1024);
 		let done = 0;
 		await writeZip(entries, async (chunk) => {
-			if (w) await w.write(chunk);
-			else parts.push(chunk as unknown as BlobPart);
+			await out!.write(chunk);
 			done += chunk.length;
 			onProgress?.({ done: Math.min(done, total), total });
 		});
-		await w?.close();
+		await out.close();
 	} catch (e) {
-		await w?.abort?.();
+		await out?.abort();
 		throw e;
 	}
-	if (!w) saveAs(parts, fileName);
 }
 
 // ---------- versions ----------
@@ -619,51 +614,22 @@ export class PublicLink {
 		yield* readChunks(this.keysById.get(node.id)!, node.id, v, (p) => apiGetBytes(`/public/${this.token}${p}`, headers, null));
 	}
 
-	/** Streams into a file where the browser supports it, so that large files need not fit into memory. */
+	/** Writes to disk as it goes, so that large files need not fit into memory. */
 	async save(node: FsNode, onProgress?: (p: Progress) => void) {
-		const picker = (window as any).showSaveFilePicker as undefined | ((o: any) => Promise<any>);
-		// must be asked for first, while the click still counts as the user's
-		const w = picker && node.size > 64 * 1024 * 1024 ? await (await picker({ suggestedName: downloadName(node) })).createWritable() : null;
-		const parts: BlobPart[] = [];
+		// opened before anything is fetched: a file that cannot be saved must not use up a download
+		const out = await openSink(downloadName(node), node.size);
 		let done = 0;
 		try {
 			onProgress?.({ done, total: node.size });
 			for await (const c of this.chunks(node)) {
-				if (w) await w.write(c);
-				else parts.push(c as unknown as BlobPart);
+				await out.write(c);
 				done += c.length;
 				onProgress?.({ done, total: node.size });
 			}
-			await w?.close();
+			await out.close();
 		} catch (e) {
-			await w?.abort?.();
+			await out.abort();
 			throw e;
 		}
-		if (!w) saveAs(parts, downloadName(node));
 	}
-}
-
-const MIME: Record<string, string> = {
-	txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', html: 'text/html', json: 'application/json', yaml: 'application/yaml', yml: 'application/yaml',
-	xml: 'application/xml', pdf: 'application/pdf', zip: 'application/zip', gz: 'application/gzip', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-	gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', mp3: 'audio/mpeg', mp4: 'video/mp4', mov: 'video/quicktime', doc: 'application/msword',
-	docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel',
-	xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint',
-	pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-};
-
-/**
- * Hand a decrypted file to the browser's download. Browsers decide the saved name from the `download` attribute, but some
- * (Safari) fall back to "Unknown" for a blob without a type, so the type comes from the extension, and the link is
- * attached to the page while it is clicked (Firefox).
- */
-export function saveAs(data: BlobPart[] | Blob, name: string) {
-	const type = MIME[name.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
-	const blob = data instanceof Blob ? new Blob([data], { type: data.type || type }) : new Blob(data, { type });
-	const url = URL.createObjectURL(blob);
-	const a = Object.assign(document.createElement('a'), { href: url, download: name, hidden: true });
-	document.body.append(a);
-	a.click();
-	a.remove();
-	setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
-	import { downloadBlob, saveToDisk, type FsNode } from '$lib/fs';
+	import { downloadBlob, type FsNode } from '$lib/fs';
 	import { formatBytes, formatDateTime, isImage, isTextLike, mimeFor } from '$lib/format';
-	import { fail } from '$lib/toast.svelte';
+	import { download } from '$lib/downloads.svelte';
 	import Dialog from './Dialog.svelte';
 	import FileIcon from './FileIcon.svelte';
 	import Icon from './Icon.svelte';
@@ -49,7 +49,7 @@
 	</div>
 	{#snippet footer()}
 		<button class="btn" onclick={onversions}><Icon name="history" size={16} /> Versions</button>
-		<button class="btn primary" onclick={() => saveToDisk(node).catch(fail)}><Icon name="download" size={16} /> Download</button>
+		<button class="btn primary" onclick={() => download(node)}><Icon name="download" size={16} /> Download</button>
 	{/snippet}
 </Dialog>
 

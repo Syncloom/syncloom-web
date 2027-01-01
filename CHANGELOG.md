@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 - The share dialog shows running downloads of a public link with their progress.
+- Downloads in the signed-in app show their progress, speed and time left, can be cancelled and keep running while you browse.
+
+### Fixed
+- Large downloads in Safari and Firefox no longer reload the page at the end without saving anything: the file is collected on disk in the browser's private storage instead of in memory. If there is not enough room, the page says so before downloading.
 
 ## [0.6.0] - 2026-12-31
 

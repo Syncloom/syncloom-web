@@ -9,6 +9,9 @@
 	import Icon from './Icon.svelte';
 	import Logo from './Logo.svelte';
 	import Menu from './Menu.svelte';
+	import TransferTray from './TransferTray.svelte';
+	import { uploads, clearFinished } from '$lib/uploads.svelte';
+	import { downloads, clearFinishedDownloads, cancelDownloads } from '$lib/downloads.svelte';
 
 	let { children }: { children: Snippet } = $props();
 	let userMenu = $state<{ x: number; y: number } | null>(null);
@@ -44,6 +47,7 @@
 	const pct = $derived(quota ? Math.min(100, (used / quota) * 100) : 0);
 
 	async function logout() {
+		cancelDownloads();
 		await signOut();
 		await goto('/login');
 	}
@@ -52,6 +56,14 @@
 		navOpen = false;
 	});
 </script>
+
+<!-- leaving the page throws running downloads away -->
+<svelte:window onbeforeunload={(e) => downloads.items.some((d) => d.state === 'downloading') && e.preventDefault()} />
+
+<div class="trays">
+	<TransferTray store={downloads} kind="download" clear={clearFinishedDownloads} />
+	<TransferTray store={uploads} kind="upload" clear={clearFinished} />
+</div>
 
 <div class="shell">
 	<aside class:open={navOpen}>
@@ -111,6 +123,17 @@
 {/if}
 
 <style>
+	/* above dialogs, so that a download started from one can be followed */
+	.trays {
+		position: fixed;
+		right: 20px;
+		bottom: 20px;
+		width: min(380px, calc(100vw - 32px));
+		z-index: 55;
+		display: grid;
+		gap: 10px;
+		pointer-events: none;
+	}
 	.shell {
 		display: grid;
 		grid-template-columns: var(--sidebar) 1fr;

@@ -8,6 +8,7 @@
 	import { restoreSession, refreshUser, session, signedIn } from '$lib/session.svelte';
 	import { startLive, stopLive } from '$lib/live.svelte';
 	import { resetFsCache } from '$lib/fs';
+	import { cleanUpDownloads } from '$lib/save';
 	import Shell from '$lib/components/Shell.svelte';
 	import Toasts from '$lib/components/Toasts.svelte';
 	import DialogHost from '$lib/components/DialogHost.svelte';
@@ -18,6 +19,7 @@
 	const bare = $derived(page.url.pathname.startsWith('/login') || page.url.pathname.startsWith('/s/') || page.url.pathname.startsWith('/native/'));
 
 	onMount(async () => {
+		cleanUpDownloads();
 		await loadCore();
 		if (restoreSession()) {
 			try {

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { versionsOf, restoreVersion, saveToDisk, type FsNode, type FileVersion } from '$lib/fs';
+	import { versionsOf, restoreVersion, type FsNode, type FileVersion } from '$lib/fs';
 	import { formatBytes, formatDateTime } from '$lib/format';
 	import { confirmDialog } from '$lib/dialogs.svelte';
+	import { download } from '$lib/downloads.svelte';
 	import { notify, fail } from '$lib/toast.svelte';
 	import Dialog from './Dialog.svelte';
 	import Icon from './Icon.svelte';
@@ -40,7 +41,7 @@
 						<span class="hint">{formatBytes(v.size)}{v.device ? ` · ${v.device}` : ''}</span>
 					</div>
 					{#if i === 0}<span class="badge ok">Current</span>{/if}
-					<button class="btn ghost icon sm" title="Download" aria-label="Download this version" onclick={() => saveToDisk(node, v.id).catch(fail)}><Icon name="download" size={16} /></button>
+					<button class="btn ghost icon sm" title="Download" aria-label="Download this version" onclick={() => download(node, v.id)}><Icon name="download" size={16} /></button>
 					{#if i > 0}<button class="btn sm" onclick={() => restore(v)}><Icon name="restore" size={14} /> Restore</button>{/if}
 				</li>
 			{/each}

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { listFolder, pathTo, createFolder, rename, trash, moveTo, saveToDisk, saveApp, isApp, uploadNewVersion, type FsNode } from '$lib/fs';
+	import { listFolder, pathTo, createFolder, rename, trash, moveTo, isApp, uploadNewVersion, type FsNode } from '$lib/fs';
 	import { enqueueUploads, filesFromDrop } from '$lib/uploads.svelte';
+	import { download, downloadApp } from '$lib/downloads.svelte';
 	import { live } from '$lib/live.svelte';
 	import { formatBytes, formatDate } from '$lib/format';
 	import { confirmDialog, promptDialog } from '$lib/dialogs.svelte';
@@ -15,7 +16,6 @@
 	import VersionsDialog from './VersionsDialog.svelte';
 	import MoveDialog from './MoveDialog.svelte';
 	import PreviewDialog from './PreviewDialog.svelte';
-	import UploadTray from './UploadTray.svelte';
 
 	let { parentId = null, readonlyRoot = false }: { parentId?: string | null; readonlyRoot?: boolean } = $props();
 
@@ -91,16 +91,7 @@
 		}
 	});
 
-	async function getApp(n: FsNode) {
-		notify(`Preparing “${n.name}.zip”…`);
-		try {
-			await saveApp(n);
-			notify(`“${n.name}.zip” is ready`, 'ok');
-		} catch (e) {
-			if (!(e instanceof DOMException && e.name === 'AbortError')) fail(e);
-		}
-	}
-	const open = (n: FsNode) => (isApp(n) ? getApp(n) : n.kind === 'folder' ? goto(`/f/${n.id}`) : n.kind === 'kv' ? goto(`/kv/${n.id}`) : (preview = n));
+	const open = (n: FsNode) => (isApp(n) ? downloadApp(n) : n.kind === 'folder' ? goto(`/f/${n.id}`) : n.kind === 'kv' ? goto(`/kv/${n.id}`) : (preview = n));
 
 	async function newFolder() {
 		const name = await promptDialog('New folder', { confirm: 'Create', value: 'Untitled folder' });
@@ -249,11 +240,11 @@
 		return [
 			...(isApp(n)
 				? [
-						{ label: 'Download', icon: 'download', action: () => getApp(n) },
+						{ label: 'Download', icon: 'download', action: () => downloadApp(n) },
 						{ label: 'Show contents', icon: 'eye', action: () => goto(`/f/${n.id}`) }
 					]
 				: [{ label: n.kind === 'folder' ? 'Open' : 'Preview', icon: 'eye', action: () => open(n) }]),
-			...(n.kind === 'file' ? [{ label: 'Download', icon: 'download', action: () => saveToDisk(n).catch(fail) }] : []),
+			...(n.kind === 'file' ? [{ label: 'Download', icon: 'download', action: () => download(n) }] : []),
 			{ label: 'Share…', icon: 'share', disabled: n.access !== 'owner', action: () => (share = n) },
 			'sep' as const,
 			{ label: 'Rename', icon: 'edit', disabled: !w || many, action: () => doRename(n) },
@@ -367,8 +358,8 @@
 					<span class="col muted" role="cell">{formatDate(n.mtime || n.updatedAt)}</span>
 					<span class="col num muted" role="cell">{n.kind === 'file' ? formatBytes(n.size) : isApp(n) ? 'App' : '—'}</span>
 					<span class="act" role="cell">
-						{#if isApp(n)}<button class="btn ghost icon sm" aria-label="Download {n.name}" onclick={(e) => (e.stopPropagation(), getApp(n))}><Icon name="download" size={16} /></button>{/if}
-						{#if n.kind === 'file'}<button class="btn ghost icon sm" aria-label="Download {n.name}" disabled={!n.headVersion} onclick={(e) => (e.stopPropagation(), saveToDisk(n).catch(fail))}><Icon name="download" size={16} /></button>{/if}
+						{#if isApp(n)}<button class="btn ghost icon sm" aria-label="Download {n.name}" onclick={(e) => (e.stopPropagation(), downloadApp(n))}><Icon name="download" size={16} /></button>{/if}
+						{#if n.kind === 'file'}<button class="btn ghost icon sm" aria-label="Download {n.name}" disabled={!n.headVersion} onclick={(e) => (e.stopPropagation(), download(n))}><Icon name="download" size={16} /></button>{/if}
 						<button class="btn ghost icon sm" aria-label="More actions for {n.name}" onclick={(e) => moreMenu(n, e)}><Icon name="more" size={16} /></button>
 					</span>
 				</div>
@@ -417,7 +408,6 @@
 {#if versions}<VersionsDialog node={versions} onclose={() => (versions = null)} onchanged={() => load(true)} />{/if}
 {#if preview}<PreviewDialog node={preview} onclose={() => (preview = null)} onversions={() => ((versions = preview), (preview = null))} />{/if}
 {#if moving}<MoveDialog {moving} start={parentId} onpick={doMove} onclose={() => (moving = null)} />{/if}
-<UploadTray />
 
 <style>
 	.files {

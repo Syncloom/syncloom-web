@@ -4,7 +4,7 @@
 	import { PublicLink, type FsNode } from '$lib/fs';
 	import { ApiError } from '$lib/api';
 	import { loadCore } from '$lib/core';
-	import { formatBytes, formatDate } from '$lib/format';
+	import { formatBytes, formatDate, transferRate } from '$lib/format';
 	import { fail } from '$lib/toast.svelte';
 	import Logo from '$lib/components/Logo.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -19,13 +19,7 @@
 	let busy = $state('');
 	let progress = $state({ done: 0, total: 0, started: 0 });
 	const percent = $derived(progress.total ? Math.floor((progress.done / progress.total) * 100) : 0);
-	const remaining = $derived.by(() => {
-		const seconds = (Date.now() - progress.started) / 1000;
-		if (!progress.done || seconds < 3) return 'estimating time…';
-		const left = ((progress.total - progress.done) / progress.done) * seconds;
-		const time = left < 60 ? 'less than a minute' : left < 5400 ? `about ${Math.round(left / 60)} min` : `about ${Math.round(left / 3600)} h`;
-		return `${formatBytes(progress.done / seconds)}/s · ${time} left`;
-	});
+	const remaining = $derived(transferRate(progress.done, progress.total, progress.started));
 	const here = $derived(stack[stack.length - 1]);
 
 	async function open(pw: string | null) {

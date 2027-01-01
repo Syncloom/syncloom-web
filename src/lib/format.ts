@@ -60,3 +60,12 @@ export function mimeFor(name: string): string {
 	const m: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml', pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain' };
 	return m[ext] ?? 'application/octet-stream';
 }
+
+/** Speed and time left of a transfer that began at `started`. */
+export function transferRate(done: number, total: number, started: number): string {
+	const seconds = (Date.now() - started) / 1000;
+	if (!started || !done || seconds < 3) return 'estimating time…';
+	const left = ((total - done) / done) * seconds;
+	const time = left < 60 ? 'less than a minute' : left < 5400 ? `about ${Math.round(left / 60)} min` : `about ${Math.round(left / 3600)} h`;
+	return `${formatBytes(done / seconds)}/s · ${time} left`;
+}
