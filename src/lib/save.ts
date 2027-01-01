@@ -1,7 +1,8 @@
 // Getting a decrypted download onto the disk. In order of preference:
 //  1. write straight into a file the user picks (Chrome and Edge on a computer),
-//  2. collect it in the browser's private storage on disk and hand that file to the browser (Safari, Firefox),
-//  3. collect it in memory, which only works for files that are not too large.
+//  2. stream it into an ordinary download through a service worker (Safari, Firefox; static/download-sw.js),
+//  3. collect it in the browser's private storage on disk and hand that file to the browser,
+//  4. collect it in memory, which only works for files that are not too large.
 
 import type { WriterReply, WriterRequest } from './opfs.worker';
 import { formatBytes } from './format';
@@ -132,6 +133,80 @@ async function diskSink(name: string, size: number): Promise<Sink | null> {
 	};
 }
 
+/** The service worker, or null where the browser has none (some private windows) or it does not come up. */
+async function downloadWorker(): Promise<ServiceWorker | null> {
+	try {
+		const registration = await navigator.serviceWorker.register('/download-sw.js', { scope: '/dl/' });
+		const until = Date.now() + 10_000;
+		while (!registration.active && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+		return registration.active;
+	} catch {
+		return null;
+	}
+}
+
+async function streamSink(name: string, length: number | undefined): Promise<Sink | null> {
+	const worker = await downloadWorker();
+	if (!worker) return null;
+	const id = crypto.randomUUID();
+	const { port1: port, port2 } = new MessageChannel();
+	let wanted = false;
+	let cancelled = false;
+	let wake: (() => void) | undefined;
+	let started!: () => void;
+	let closed!: () => void;
+	const start = new Promise<boolean>((resolve) => {
+		started = () => resolve(true);
+		setTimeout(() => resolve(false), 10_000);
+	});
+	const end = new Promise<void>((resolve) => (closed = resolve));
+	port.onmessage = ({ data }) => {
+		if (data.type === 'started') started();
+		else if (data.type === 'closed') closed();
+		else {
+			if (data.type === 'pull') wanted = true;
+			else cancelled = true;
+			wake?.();
+		}
+	};
+	worker.postMessage({ type: 'download', id, name, length }, [port2]);
+
+	// a frame, not a link: navigating the page itself would ask whether to leave it
+	const frame = Object.assign(document.createElement('iframe'), { hidden: true, src: `/dl/${id}` });
+	document.body.append(frame);
+	if (!(await start)) {
+		frame.remove();
+		port.close();
+		return null;
+	}
+	const awake = setInterval(() => worker.postMessage({ type: 'ping' }), 10_000);
+	const finish = () => {
+		clearInterval(awake);
+		// the browser goes on writing after the last piece, so the frame stays for a while
+		setTimeout(() => frame.remove(), KEEP);
+	};
+	const stopped = () => new Error('The download was stopped in the browser.');
+	return {
+		async write(chunk) {
+			while (!wanted && !cancelled) await new Promise<void>((r) => (wake = r));
+			if (cancelled) throw stopped();
+			wanted = false;
+			const data = chunk.slice(); // the caller keeps using its own copy
+			port.postMessage({ type: 'chunk', chunk: data }, [data.buffer]);
+		},
+		async close() {
+			if (cancelled) throw stopped();
+			port.postMessage({ type: 'close' });
+			await end;
+			finish();
+		},
+		async abort() {
+			port.postMessage({ type: 'abort' });
+			finish();
+		}
+	};
+}
+
 function memorySink(name: string): Sink {
 	let parts: BlobPart[] = [];
 	return {
@@ -149,16 +224,16 @@ function memorySink(name: string): Sink {
 
 /**
  * Where to put a download of about `size` bytes. Call it directly from the click: the save dialog may only be
- * opened then.
+ * opened then. `length` is the exact number of bytes, where it is known: the browser then shows how far it is.
  */
-export async function openSink(name: string, size: number): Promise<Sink> {
+export async function openSink(name: string, size: number, length?: number): Promise<Sink> {
 	const picker = (window as any).showSaveFilePicker as undefined | ((o: any) => Promise<any>);
 	if (picker && size > SMALL) {
 		const w = await (await picker({ suggestedName: name })).createWritable();
 		return { write: (c) => w.write(c), close: () => w.close(), abort: async () => w.abort?.() };
 	}
 	if (size > SMALL) {
-		const sink = await diskSink(name, size);
+		const sink = (await streamSink(name, length)) ?? (await diskSink(name, size));
 		if (sink) return sink;
 		if (size > MEMORY_LIMIT) throw tooLarge(size, 'Your browser does not allow storing this file while it is downloaded.');
 	}

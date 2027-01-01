@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/). Syncloom is a public preview until 1.0.
 
+## [0.7.0] - 2027-01-01
+
+### Fixed
+- Large downloads in Safari no longer fail at the end: the file is streamed into an ordinary download through a service worker (`static/download-sw.js`) instead of being built inside the page. Firefox uses the same route. Collecting on disk or in memory remains the fallback.
+
 ## [0.6.2] - 2027-01-01
 
 ### Changed

@@ -32,9 +32,12 @@ const stored = (page: Page) =>
 	});
 
 /** A browser with a profile on disk (private windows have no storage) and without the save dialog. */
-async function profile(type: BrowserType) {
+async function profile(type: BrowserType, without: 'serviceWorker'[] = []) {
 	const ctx = await type.launchPersistentContext(fs.mkdtempSync('/tmp/profile-'), { acceptDownloads: true, baseURL: 'http://localhost:8088' });
-	await ctx.addInitScript(() => delete (window as any).showSaveFilePicker);
+	await ctx.addInitScript((without) => {
+		delete (window as any).showSaveFilePicker;
+		for (const name of without) Object.defineProperty(navigator, name, { value: undefined });
+	}, without);
 	const page = await ctx.newPage();
 	page.on('pageerror', (e) => console.log('PAGE ERROR:', e.message));
 	page.on('console', (m) => m.type() === 'error' && console.log('CONSOLE ERROR:', m.text()));
@@ -77,26 +80,46 @@ test.describe.serial('large downloads', () => {
 		await page.keyboard.press('Escape');
 	});
 
-	for (const type of [chromium, firefox]) {
-		test(`public link in ${type.name()}: collected on disk, byte for byte`, async () => {
+	for (const type of [chromium, firefox, webkit]) {
+		test(`public link in ${type.name()}: streamed into the download, byte for byte`, async () => {
 			const { ctx, page } = await profile(type);
 			await page.goto(linkUrl);
 			const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Download/ }).click()]);
 			expect(d.suggestedFilename()).toBe('large.bin');
 			expect(hashOf((await d.path())!)).toBe(expected);
-			const left = await stored(page);
-			expect(left.map((f) => f.size).sort((a, b) => a - b)).toEqual([0, SIZE]); // the copy and its "done" marker
+			await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+			await ctx.close();
+		});
+	}
+
+	test('a streamed download that fails is reported as failed, not saved half', async () => {
+		const { ctx, page } = await profile(chromium);
+		await page.goto(linkUrl);
+		await page.route('**/public/*/chunks/*', (route) => route.fulfill({ status: 404, body: '{}' }));
+		const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Download/ }).click()]);
+		expect(await d.failure()).toBeTruthy();
+		await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeEnabled();
+		await ctx.close();
+	});
+
+	test('without a service worker the file is collected on disk', async () => {
+		for (const type of [chromium, firefox]) {
+			const { ctx, page } = await profile(type, ['serviceWorker']);
+			await page.goto(linkUrl);
+			const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Download/ }).click()]);
+			expect(hashOf((await d.path())!)).toBe(expected);
+			expect((await stored(page)).map((f) => f.size).sort((a, b) => a - b)).toEqual([0, SIZE]); // the copy and its "done" marker
 			// a finished copy stays for a while (the browser may still be reading it)
 			await page.reload();
 			await expect(page.getByRole('heading', { name: 'large.bin' })).toBeVisible();
 			expect(await stored(page)).toHaveLength(2);
 			await ctx.close();
-		});
-	}
+		}
+	});
 
 	// the WebKit build for Linux has no private storage, which makes it the browser to test the fallback in
-	test('without private storage a file of moderate size is still downloaded from memory', async () => {
-		const { ctx, page } = await profile(webkit);
+	test('without either, a file of moderate size is still downloaded from memory', async () => {
+		const { ctx, page } = await profile(webkit, ['serviceWorker']);
 		await page.goto(linkUrl);
 		expect(await page.evaluate(() => !!navigator.storage?.getDirectory)).toBe(false);
 		const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Download/ }).click()]);
@@ -104,7 +127,7 @@ test.describe.serial('large downloads', () => {
 		await ctx.close();
 	});
 
-	test('signed-in download takes the same route and shows its progress', async () => {
+	test('signed-in download is streamed too and shows its progress', async () => {
 		const page = owner.page;
 		const chunks = /\/api\/.*\/chunks\/[0-9a-f]+$/;
 		const hold = async () => {
@@ -128,7 +151,6 @@ test.describe.serial('large downloads', () => {
 		await release();
 		expect(hashOf((await (await downloading).path())!)).toBe(expected);
 		await expect(tray).toContainText('Downloads complete');
-		expect(await stored(page)).toHaveLength(2);
 		await expect(tray).toBeHidden({ timeout: 10_000 });
 
 		// cancelling stops it and leaves no half copy
@@ -138,11 +160,10 @@ test.describe.serial('large downloads', () => {
 		await tray.getByRole('button', { name: 'Cancel download' }).click();
 		await release();
 		await expect(tray).toContainText('Cancelled');
-		await expect.poll(async () => (await stored(page)).length).toBe(2);
 		await expect(tray).toBeHidden({ timeout: 10_000 });
 	});
 
-	test('a large app is zipped on disk', async () => {
+	test('a large app is zipped into the download', async () => {
 		const page = owner.page;
 		await page.getByRole('button', { name: 'Folder', exact: true }).click();
 		await page.getByRole('dialog').locator('input').fill('Big.app');
@@ -158,11 +179,10 @@ test.describe.serial('large downloads', () => {
 		expect(d.suggestedFilename()).toBe('Big.app.zip');
 		const zip = fs.readFileSync((await d.path())!);
 		expect(zip.includes('Big.app/large.bin') && zip.includes(fs.readFileSync(SOURCE))).toBe(true);
-		expect((await stored(page)).map((f) => f.size)).toContain(zip.length);
 	});
 
 	test('a failed download leaves nothing behind, and abandoned copies are deleted', async () => {
-		const { ctx, page } = await profile(firefox);
+		const { ctx, page } = await profile(firefox, ['serviceWorker']);
 		await page.goto(linkUrl);
 		await page.route('**/public/*/chunks/*', (route) => route.fulfill({ status: 404, body: '{}' }));
 		await page.getByRole('button', { name: /Download/ }).click();
@@ -188,7 +208,7 @@ test.describe.serial('large downloads', () => {
 	});
 
 	test('not enough room: says so before fetching anything', async () => {
-		const { ctx, page } = await profile(firefox);
+		const { ctx, page } = await profile(firefox, ['serviceWorker']);
 		await page.addInitScript(() => (navigator.storage.estimate = async () => ({ quota: 1024 * 1024, usage: 0 })));
 		let fetched = 0;
 		page.on('request', (r) => /\/public\/[^/]+\/(chunks|versions)\//.test(r.url()) && fetched++);

@@ -411,7 +411,8 @@ export async function downloadBlob(node: FsNode, version?: string, onProgress?: 
 
 /** Save to disk, without holding a large file in memory where the browser allows that (see save.ts). */
 export async function saveToDisk(node: FsNode, version?: string, onProgress?: (p: Progress) => void) {
-	const out = await openSink(downloadName(node), node.size);
+	// an older version can have another size than the file has now
+	const out = await openSink(downloadName(node), node.size, version ? undefined : node.size);
 	let done = 0;
 	try {
 		for await (const c of downloadChunks(node, version)) {
@@ -617,7 +618,7 @@ export class PublicLink {
 	/** Writes to disk as it goes, so that large files need not fit into memory. */
 	async save(node: FsNode, onProgress?: (p: Progress) => void) {
 		// opened before anything is fetched: a file that cannot be saved must not use up a download
-		const out = await openSink(downloadName(node), node.size);
+		const out = await openSink(downloadName(node), node.size, node.size);
 		let done = 0;
 		try {
 			onProgress?.({ done, total: node.size });
